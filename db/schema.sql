@@ -199,7 +199,7 @@ begin
 end $$;
 
 -- Link previews (Open Graph): the admin's browser draws each post's 1200x630 cover when the post is saved, uploads it
--- to the public "og" bucket and records what crawlers need here. /p/<post id> (functions/p/[id].js) reads this row.
+-- to the public "og" bucket and records what crawlers need here. /p/<post id> (worker/index.js) reads this row.
 create table post_previews (
   post_id       uuid primary key references posts (id) on delete cascade,
   author_handle text not null,

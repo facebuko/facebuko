@@ -1,6 +1,6 @@
 -- Link previews (Open Graph) for the live site.
 -- When a post is published or edited, the admin's browser draws its 1200x630 cover, uploads it to the public
--- "og" storage bucket and saves what crawlers need in post_previews. The /p/<post id> page (functions/p/[id].js)
+-- "og" storage bucket and saves what crawlers need in post_previews. The /p/<post id> page (worker/index.js)
 -- reads that row, so sharing a link never has to render anything. Rows go with their post (on delete cascade).
 -- New projects do not need this (schema.sql already includes it).
 

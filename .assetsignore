@@ -1,0 +1,14 @@
+.git
+.gitignore
+.assetsignore
+.wrangler
+node_modules
+data
+db
+supabase
+worker
+functions
+server.js
+wrangler.jsonc
+*.md
+facebuko-export.json

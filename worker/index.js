@@ -1,16 +1,16 @@
-/* Cloudflare Pages Function: the shareable address of a post, /p/<post id>.
+/* Cloudflare Worker: serves the site's static files and the shareable address of a post, /p/<post id>.
  * Facebook, Messenger, Threads, X and others read the Open Graph tags here (they do not run JavaScript); people are
  * sent on to the post in the app. The tags come from the post_previews row the admin's browser saved when the post
  * was published, and the image from the public "og" storage bucket, so nothing is rendered here.
- * Environment variables (Pages -> Settings -> Variables): SUPABASE_URL, SUPABASE_ANON_KEY (public anon key only),
- * and optionally PUBLIC_URL (e.g. https://your.domain) if the site is reached under another address. */
+ * SUPABASE_URL and SUPABASE_ANON_KEY are set in wrangler.jsonc (both are public values; never use the service_role key).
+ * Optional PUBLIC_URL (e.g. https://your.domain) if the site is reached under another address. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const home = () => new Response(null, { status: 302, headers: { Location: '/', 'Cache-Control': 'no-store' } });
 
-export async function onRequestGet({ request, params, env }) {
-  const id = String(params.id || '').toLowerCase();
+async function sharePage(request, env, rawId) {
+  const id = String(rawId || '').toLowerCase();
   if (!UUID.test(id) || !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return home();
   const api = env.SUPABASE_URL.replace(/\/+$/, '');
 
@@ -37,7 +37,7 @@ export async function onRequestGet({ request, params, env }) {
   const html = '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>' + esc(row.title) + '</title>\n' +
     '<link rel="canonical" href="' + esc(url) + '">\n' + tags + '\n<meta http-equiv="refresh" content="0; url=' + esc(target) + '">\n' +
     '</head><body><p><a href="' + esc(target) + '">Open this post on Facebuko</a></p></body></html>';
-  return new Response(html, {
+  return new Response(request.method === 'HEAD' ? null : html, {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'public, max-age=300',
@@ -46,3 +46,11 @@ export async function onRequestGet({ request, params, env }) {
     }
   });
 }
+
+export default {
+  async fetch(request, env) {
+    const share = new URL(request.url).pathname.match(/^\/p\/([^/]+)\/?$/);
+    if (share && (request.method === 'GET' || request.method === 'HEAD')) return sharePage(request, env, share[1]);
+    return env.ASSETS.fetch(request);
+  }
+};

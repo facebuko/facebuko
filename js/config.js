@@ -26,7 +26,7 @@ FB.config = {
     anonKey: 'sb_publishable_2MWtdgZN6LyEc02Am-COfA_cf5Z9bxI',
     sdkUrl: 'js/vendor/supabase.js' // self-hosted copy of @supabase/supabase-js 2.120.0 (no CDN needed)
   },
-  // Supabase backend only: set to true when the site is hosted with the /p/<post id> function (functions/p/[id].js on
-  // Cloudflare Pages, see DEPLOY.md). Share links then point to /p/<post id> so Facebook, X, Messenger and Threads show a card.
+  // Supabase backend only: set to true when the site is hosted with the /p/<post id> Worker (worker/index.js on
+  // Cloudflare, see DEPLOY.md). Share links then point to /p/<post id> so Facebook, X, Messenger and Threads show a card.
   previewPages: true
 };

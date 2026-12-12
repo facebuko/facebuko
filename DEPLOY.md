@@ -73,14 +73,14 @@ Use a **private** repo if you do not want the sample content and code public. Co
 
 ## 4. Host the site (pick one)
 
-### A. Cloudflare Pages (recommended: free, and the only option here that serves link previews)
-Connect the GitHub repo, build command: *none*, output directory: `/`. Every push to `main` redeploys; custom domains and HTTPS are built in. Then follow "Link previews" below to add the two variables.
+### A. Cloudflare Workers (recommended: free, and the only option here that serves link previews)
+The repo contains `wrangler.jsonc` and `worker/index.js`: one Worker serves the static site and the `/p/<post id>` preview pages. In the Cloudflare dashboard go to **Workers & Pages → Create application → Import a repository (Workers Builds)**, pick the repo, and keep the defaults: build command empty, deploy command `npx wrangler deploy`. Every push to `main` redeploys. Then follow "Link previews" below.
 
 ### B. GitHub Pages or Netlify (free, no link-preview cards)
-GitHub Pages: repo → **Settings → Pages** → *Deploy from a branch* → `main` / `/ (root)`. Netlify: connect the repo, no build command, publish directory `/`. Both work for the site itself, but `/p/<id>` preview pages need Cloudflare Pages (or the VPS below).
+GitHub Pages: repo → **Settings → Pages** → *Deploy from a branch* → `main` / `/ (root)`. Netlify: connect the repo, no build command, publish directory `/`. Both work for the site itself, but `/p/<id>` preview pages need the Cloudflare Worker (or the VPS below).
 
 ### C. Your own server (VPS)
-Any web server serving the folder works for the site itself (`index.html`, `css/`, `js/`), but without link-preview cards (use Cloudflare Pages for those). Example with Nginx on Ubuntu:
+Any web server serving the folder works for the site itself (`index.html`, `css/`, `js/`), but without link-preview cards (use the Cloudflare Worker for those). Example with Nginx on Ubuntu:
 
 ```bash
 sudo apt install nginx git
@@ -122,15 +122,15 @@ Update later with `cd /var/www/facebuko && sudo git pull`.
 Facebook, Messenger, Threads and X don't run JavaScript, so they need a real page with the preview tags. How it works with Supabase:
 
 1. **On save:** when you publish or edit a post, your browser (signed in as admin) draws its 1200×630 cover, uploads it to the public Supabase Storage bucket `og`, and saves the title/description in the **`post_previews`** table. Deleting the post removes both. (`db/schema.sql` creates the table and bucket; existing projects run `db/migrations/018_post_previews.sql` once.)
-2. **On share:** the Share dialog gives the link `https://your.domain/p/<post id>`. That address is served by the Cloudflare Pages Function [functions/p/[id].js](functions/p/%5Bid%5D.js), which only reads the saved row and returns the Open Graph tags (then redirects people to the post). Nothing is rendered at share time.
+2. **On share:** the Share dialog gives the link `https://your.domain/p/<post id>`. That address is served by the Cloudflare Worker [worker/index.js](worker/index.js), which only reads the saved row and returns the Open Graph tags (then redirects people to the post). Nothing is rendered at share time.
 3. **Existing posts:** Admin → Data → **Create link previews for all posts** (run once after importing).
 
-Setup on **Cloudflare Pages** (the host that runs the function; GitHub Pages cannot):
+Setup on **Cloudflare** (GitHub Pages cannot run the Worker):
 
-1. Cloudflare dashboard → Workers & Pages → **Create → Pages → Connect to Git** → pick the repo. Build command: none. Output directory: `/`.
-2. Settings → **Variables and Secrets** (Production): `SUPABASE_URL` = your project URL, `SUPABASE_ANON_KEY` = the anon key (public key only). Optional: `PUBLIC_URL` = `https://your.domain`.
+1. Deploy the repo as in "Host the site → A". The Supabase URL and the public anon key are already in `wrangler.jsonc` (`vars`); never put the `service_role` key there. Optional: add `"PUBLIC_URL": "https://your.domain"` to `vars` if you use a custom domain.
+2. `.assetsignore` keeps private files (`data/`, `db/`, `supabase/`, `server.js`, `*.md`...) from being published; only `index.html`, `css/` and `js/` are served.
 3. In `js/config.js` set `previewPages: true`, commit and push.
-4. Check: open `https://your.domain/p/<a post id>` (view source shows `og:title`, `og:image`), then test with Facebook's Sharing Debugger / X Card validator. Crawlers cache previews, so use "Scrape again" after edits.
+4. Check: open `https://your-site/p/<a post id>` (view source shows `og:title`, `og:image`), then test with Facebook's Sharing Debugger / X Card validator. Crawlers cache previews, so use "Scrape again" after edits.
 
 Without Cloudflare (`previewPages: false`) the Share link opens the post but shows no rich card, and the dialog offers the cover image to attach by hand.
 
