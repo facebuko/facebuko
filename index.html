@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; media-src 'self' data: https:; frame-src https://www.youtube-nocookie.com https://www.instagram.com https://www.tiktok.com; connect-src 'self' https://*.supabase.co http://127.0.0.1:54321 http://localhost:54321; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Facebuko</title>
+  <meta name="description" content="Facebuko: a tiny social feed with posts, replies, likes and profiles.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%233b5998'/%3E%3Ctext x='8' y='13' font-size='13' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3Ef%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/media.css">
+</head>
+<body>
+  <a class="skip-link" href="#col-main">Skip to content</a>
+
+  <header id="masthead">
+    <div class="wrap masthead-inner">
+      <a class="logo" href="#/">facebuko</a>
+
+      <form id="search-form" class="search" role="search">
+        <label class="visually-hidden" for="search-input">Search posts</label>
+        <input id="search-input" type="search" placeholder="Search" autocomplete="off">
+        <button type="submit" class="search-btn">Search</button>
+      </form>
+
+      <nav class="topnav" aria-label="Top">
+        <a href="#/">Home</a>
+        <a id="nav-profile" href="#/" data-admin-only hidden>Profile</a>
+        <a href="#/admin" data-admin-only hidden>Admin</a>
+      </nav>
+
+      <div class="actor" data-admin-only hidden>
+        <label for="actor-select">Acting as</label>
+        <select id="actor-select"></select>
+        <button type="button" id="sign-out" class="btn btn-small">Sign out</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="page" class="wrap">
+    <aside id="col-left" class="col col-left" aria-label="Sidebar"></aside>
+    <main id="col-main" class="col col-main" tabindex="-1" aria-live="polite">
+      <p class="empty">Loading&hellip;</p>
+    </main>
+    <aside id="col-right" class="col col-right" aria-label="Activity and suggestions"></aside>
+  </div>
+
+  <footer id="footer" class="wrap">
+    <p>Facebuko &copy; 2010-style demo &middot; a bespoke mini CMS with a swappable database</p>
+  </footer>
+
+  <div id="flash" role="status" aria-live="polite"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/util.js"></script>
+  <script src="js/markup.js"></script>
+  <script src="js/media.js"></script>
+  <script src="js/seed.js"></script>
+  <script src="js/db/local.js"></script>
+  <script src="js/db/supabase.js"></script>
+  <script src="js/db/index.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/ui/basics.js"></script>
+  <script src="js/ui/media.js"></script>
+  <script src="js/ui/kindfields.js"></script>
+  <script src="js/ui/mention.js"></script>
+  <script src="js/ui/post.js"></script>
+  <script src="js/ui/share-image.js"></script>
+  <script src="js/ui/share.js"></script>
+  <script src="js/ui/sidebar.js"></script>
+  <script src="js/views/feed.js"></script>
+  <script src="js/views/group.js"></script>
+  <script src="js/views/profile.js"></script>
+  <script src="js/views/admin.js"></script>
+  <script src="js/views/login.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

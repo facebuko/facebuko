@@ -1,0 +1,48 @@
+/* Cloudflare Pages Function: the shareable address of a post, /p/<post id>.
+ * Facebook, Messenger, Threads, X and others read the Open Graph tags here (they do not run JavaScript); people are
+ * sent on to the post in the app. The tags come from the post_previews row the admin's browser saved when the post
+ * was published, and the image from the public "og" storage bucket, so nothing is rendered here.
+ * Environment variables (Pages -> Settings -> Variables): SUPABASE_URL, SUPABASE_ANON_KEY (public anon key only),
+ * and optionally PUBLIC_URL (e.g. https://your.domain) if the site is reached under another address. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const home = () => new Response(null, { status: 302, headers: { Location: '/', 'Cache-Control': 'no-store' } });
+
+export async function onRequestGet({ request, params, env }) {
+  const id = String(params.id || '').toLowerCase();
+  if (!UUID.test(id) || !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return home();
+  const api = env.SUPABASE_URL.replace(/\/+$/, '');
+
+  let row = null;
+  try {
+    const res = await fetch(api + '/rest/v1/post_previews?select=author_handle,title,description,image_path,updated_at&post_id=eq.' + id, {
+      headers: { apikey: env.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + env.SUPABASE_ANON_KEY }
+    });
+    if (res.ok) row = (await res.json())[0] || null;
+  } catch (e) { /* treated as "no preview" */ }
+  if (!row) return home();
+
+  const base = (env.PUBLIC_URL || new URL(request.url).origin).replace(/\/+$/, '');
+  const url = base + '/p/' + id;
+  const image = api + '/storage/v1/object/public/og/' + encodeURIComponent(row.image_path) + '?v=' + Date.parse(row.updated_at);
+  const target = '/#/profile/' + encodeURIComponent(row.author_handle) + '#' + id;
+  const tags = [
+    ['property', 'og:site_name', 'Facebuko'], ['property', 'og:type', 'article'], ['property', 'og:title', row.title],
+    ['property', 'og:description', row.description], ['property', 'og:url', url],
+    ['property', 'og:image', image], ['property', 'og:image:type', 'image/jpeg'], ['property', 'og:image:width', '1200'], ['property', 'og:image:height', '630'],
+    ['name', 'twitter:card', 'summary_large_image'], ['name', 'twitter:title', row.title], ['name', 'twitter:description', row.description],
+    ['name', 'twitter:image', image], ['name', 'description', row.description]
+  ].map(([k, n, v]) => '<meta ' + k + '="' + n + '" content="' + esc(v) + '">').join('\n');
+  const html = '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>' + esc(row.title) + '</title>\n' +
+    '<link rel="canonical" href="' + esc(url) + '">\n' + tags + '\n<meta http-equiv="refresh" content="0; url=' + esc(target) + '">\n' +
+    '</head><body><p><a href="' + esc(target) + '">Open this post on Facebuko</a></p></body></html>';
+  return new Response(html, {
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'public, max-age=300',
+      'Content-Security-Policy': "default-src 'none'",
+      'X-Content-Type-Options': 'nosniff'
+    }
+  });
+}

@@ -1,0 +1,140 @@
+# Deploying Facebuko: local → GitHub → server + Supabase
+
+Facebuko is static files (HTML/CSS/JS). In production the database is **Supabase** and the site is served by any static host. `server.js` is only for local use (see "Link previews" at the end).
+
+```
+your PC (export JSON) ──► GitHub (code only) ──► static host (site) ──► Supabase cloud (data + admin login)
+```
+
+## 0. Before you start
+
+- Export your content: run the site, **Admin → Data → Export JSON**. Keep the file private; it contains all your data and uploaded photos.
+- Never commit `data/`, `data/auth.json`, backups or exports. The included `.gitignore` already excludes them.
+- Needed: a GitHub account, a Supabase account, Git installed.
+
+## 1. Create the Supabase cloud project
+
+1. <https://supabase.com> → **New project**. Choose a region near your readers and a strong database password (save it in a password manager).
+2. **SQL Editor** → paste the contents of `db/schema.sql` → **Run**. This creates the tables and Row Level Security (everyone reads, only admins write). It is the full, current schema; do **not** run `db/migrations/` on a fresh project.
+3. **Authentication → Users → Add user**: your email and a strong password, tick auto-confirm.
+4. **SQL Editor**, run (your email):
+   ```sql
+   insert into admins (user_id) select id from auth.users where email = 'you@example.com';
+   ```
+5. **Authentication → Sign In / Providers**: turn **off** "Allow new users to sign up". Raise the minimum password length; enable MFA for your account.
+6. **Project Settings → API**: copy the **Project URL** and the **anon / publishable** key. Never use or commit the `service_role` key.
+
+## 2. Point the site at Supabase
+
+Edit `js/config.js`:
+
+```js
+backend: 'supabase',
+...
+supabase: {
+  url: 'https://YOUR-PROJECT-ID.supabase.co',
+  anonKey: 'YOUR-ANON-KEY',
+  sdkUrl: 'js/vendor/supabase.js'
+}
+```
+
+The anon key is meant to be public; Row Level Security protects the data. The Supabase SDK is self-hosted in `js/vendor/supabase.js` (no CDN), and the CSP in `index.html` already allows `https://*.supabase.co`.
+
+Test locally before publishing (the site must be served over http, not opened as a file):
+
+```powershell
+node server.js
+```
+
+Open <http://localhost:8080/#/admin>, sign in with the Supabase user, then check:
+- a write while signed in works;
+- Admin → Data → **Import** your exported JSON (adds/updates only, never deletes). Large exports with many embedded photos can take a while;
+- sign out and confirm you can read but not write.
+
+## 3. Push to GitHub
+
+```powershell
+cd C:\Parabang\Facebuko
+git init
+git add .
+git status          # verify NO data/ folder or export JSON is listed
+git commit -m "Facebuko"
+git branch -M main
+```
+
+Create an empty repo on GitHub (no README), then:
+
+```powershell
+git remote add origin https://github.com/YOUR-USER/facebuko.git
+git push -u origin main
+```
+
+Use a **private** repo if you do not want the sample content and code public. Committing `js/config.js` with the anon key is fine.
+
+## 4. Host the site (pick one)
+
+### A. Cloudflare Pages (recommended: free, and the only option here that serves link previews)
+Connect the GitHub repo, build command: *none*, output directory: `/`. Every push to `main` redeploys; custom domains and HTTPS are built in. Then follow "Link previews" below to add the two variables.
+
+### B. GitHub Pages or Netlify (free, no link-preview cards)
+GitHub Pages: repo → **Settings → Pages** → *Deploy from a branch* → `main` / `/ (root)`. Netlify: connect the repo, no build command, publish directory `/`. Both work for the site itself, but `/p/<id>` preview pages need Cloudflare Pages (or the VPS below).
+
+### C. Your own server (VPS)
+Any web server serving the folder works for the site itself (`index.html`, `css/`, `js/`), but without link-preview cards (use Cloudflare Pages for those). Example with Nginx on Ubuntu:
+
+```bash
+sudo apt install nginx git
+sudo git clone https://github.com/YOUR-USER/facebuko.git /var/www/facebuko
+```
+
+`/etc/nginx/sites-available/facebuko`:
+```nginx
+server {
+  server_name your.domain;
+  root /var/www/facebuko;
+  index index.html;
+  location ~ ^/(data|db|supabase|server\.js|\.git) { return 404; }
+}
+```
+```bash
+sudo ln -s /etc/nginx/sites-available/facebuko /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo apt install certbot python3-certbot-nginx && sudo certbot --nginx -d your.domain
+```
+Update later with `cd /var/www/facebuko && sudo git pull`.
+
+## 5. Final checklist
+
+- [ ] Site loads over **HTTPS** and shows your imported posts.
+- [ ] `#/admin` sign-in works; writes work when signed in.
+- [ ] Signed out (or a private window), you cannot change anything.
+- [ ] Sign-ups are disabled in Supabase; `service_role` key is not in the repo.
+- [ ] `data/` and export files are not in GitHub (`git ls-files | findstr data`).
+- [ ] Back up regularly: Admin → Data → **Export JSON**, plus Supabase's backups (Project → Database → Backups; free plans have limited retention).
+
+## Updating later
+
+- Code change: edit locally → `git add . ; git commit -m "..." ; git push` → the host redeploys (or `git pull` on the VPS).
+- Schema change: add a new SQL file in `db/migrations/`, run it in the Supabase SQL Editor, and update `db/schema.sql`.
+
+## Link previews (Open Graph) on the live site
+
+Facebook, Messenger, Threads and X don't run JavaScript, so they need a real page with the preview tags. How it works with Supabase:
+
+1. **On save:** when you publish or edit a post, your browser (signed in as admin) draws its 1200×630 cover, uploads it to the public Supabase Storage bucket `og`, and saves the title/description in the **`post_previews`** table. Deleting the post removes both. (`db/schema.sql` creates the table and bucket; existing projects run `db/migrations/018_post_previews.sql` once.)
+2. **On share:** the Share dialog gives the link `https://your.domain/p/<post id>`. That address is served by the Cloudflare Pages Function [functions/p/[id].js](functions/p/%5Bid%5D.js), which only reads the saved row and returns the Open Graph tags (then redirects people to the post). Nothing is rendered at share time.
+3. **Existing posts:** Admin → Data → **Create link previews for all posts** (run once after importing).
+
+Setup on **Cloudflare Pages** (the host that runs the function; GitHub Pages cannot):
+
+1. Cloudflare dashboard → Workers & Pages → **Create → Pages → Connect to Git** → pick the repo. Build command: none. Output directory: `/`.
+2. Settings → **Variables and Secrets** (Production): `SUPABASE_URL` = your project URL, `SUPABASE_ANON_KEY` = the anon key (public key only). Optional: `PUBLIC_URL` = `https://your.domain`.
+3. In `js/config.js` set `previewPages: true`, commit and push.
+4. Check: open `https://your.domain/p/<a post id>` (view source shows `og:title`, `og:image`), then test with Facebook's Sharing Debugger / X Card validator. Crawlers cache previews, so use "Scrape again" after edits.
+
+Without Cloudflare (`previewPages: false`) the Share link opens the post but shows no rich card, and the dialog offers the cover image to attach by hand.
+
+## Notes
+
+- The README says the Supabase adapter has not been run against a live project in this repo: test thoroughly (step 2) before announcing the site.
+- Uploaded photos are stored inside the database rows as data URLs, so large imports increase your Supabase database size (free tier: 500 MB).

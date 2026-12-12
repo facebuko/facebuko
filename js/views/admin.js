@@ -1,0 +1,607 @@
+/* Lightweight CMS: manage posts, profiles, categories and the local data. */
+(function () {
+  'use strict';
+  const FB = window.FB;
+  const h = FB.h;
+  const ui = FB.ui;
+  const api = FB.api;
+
+  const go = (hash) => { location.hash = hash; };
+  const sortedProfiles = () => [...api.ctx.profiles.values()].sort((a, b) => a.display_name.localeCompare(b.display_name));
+  const sortedCategories = () => [...api.ctx.categories.values()].sort((a, b) => a.name.localeCompare(b.name));
+
+  async function run(button, fn) {
+    button.disabled = true;
+    try {
+      await fn();
+    } catch (err) {
+      ui.flash(err.message || 'Something went wrong.', 'error');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  // Drafts: posts saved for later without validation (admin only, hidden from readers).
+  async function draftList() {
+    const posts = await api.draftPosts();
+    if (!posts.length) return ui.empty('No drafts. Use "Save as draft" on a post that you want to finish later.');
+    const rows = posts.map((p) => {
+      const del = h('button', { type: 'button', class: 'btn btn-small' }, 'Delete');
+      del.addEventListener('click', () => {
+        if (!confirm('Delete this draft?')) return;
+        run(del, async () => { await api.deletePost(p.id); ui.flash('Draft deleted.'); FB.app.render(); });
+      });
+      return h('tr', null,
+        h('td', null, h('a', { href: '#/admin/posts/' + p.id, title: 'Edit this post' }, h('time', { datetime: p.created_at }, FB.fullDate(p.created_at)))),
+        h('td', null, ui.profileLink(p.author)),
+        h('td', null,
+          h('a', { class: 'kind kind-media', href: '#/admin/posts/' + p.id, title: 'Edit this post' }, (FB.media.KINDS.find((k) => k[0] === p.kind) || [])[1] || p.kind), ' ',
+          p.title ? h('strong', null, p.title + ': ') : null,
+          FB.markup.plain(p.body, 90) || h('span', { class: 'meta' }, 'No text yet')),
+        h('td', { class: 'row-actions' },         h('a', { class: 'btn btn-small', href: '#/admin/posts/' + p.id }, 'Edit'), ' ', del));
+    });
+    return h('div', null,
+              h('p', { class: 'toolbar' }, h('span', { class: 'meta' }, FB.plural(posts.length, 'draft'))),
+      h('div', { class: 'table-wrap' },
+        h('table', { class: 'table' },
+          h('thead', null, h('tr', null, ['Date', 'Author', 'Draft', ''].map((t) => h('th', { scope: 'col' }, t)))),
+          h('tbody', null, rows))));
+  }
+
+          // Fix: every post, draft or published, that has an empty field (optional fields included).
+          async function fixList() {
+            const all = [...(await api.draftPosts()), ...(await api.listFeed({ limit: 500 }))];
+            const items = all.map((p) => ({ p, missing: FB.media.missingFields(p) })).filter((x) => x.missing.length)
+              .sort((a, b) => new Date(b.p.created_at) - new Date(a.p.created_at));
+            if (!items.length) return ui.empty('Nothing to fix. Every post has all of its fields filled in.');
+            const rows = items.map(({ p, missing }) => h('tr', null,
+              h('td', null, h('a', { href: '#/admin/posts/' + p.id, title: 'Edit this post' }, h('time', { datetime: p.created_at }, FB.fullDate(p.created_at)))),
+              h('td', null, ui.profileLink(p.author)),
+              h('td', null,
+                h('a', { class: 'kind kind-media', href: '#/admin/posts/' + p.id, title: 'Edit this post' }, (FB.media.KINDS.find((k) => k[0] === p.kind) || [])[1] || p.kind), ' ',
+                p.title ? h('strong', null, p.title + ': ') : null,
+                FB.markup.plain(p.body, 60) || h('span', { class: 'meta' }, 'No text yet')),
+              h('td', null, p.media && p.media.draft ? 'Draft' : 'Published'),
+              h('td', null, missing.join(', ')),
+              h('td', { class: 'row-actions' }, h('a', { class: 'btn btn-small', href: '#/admin/posts/' + p.id }, 'Fix'))));
+            return h('div', null,
+              h('p', { class: 'toolbar' }, h('span', { class: 'meta' }, FB.plural(items.length, 'post') + ' with empty fields')),
+              h('div', { class: 'table-wrap' },
+                h('table', { class: 'table' },
+                  h('thead', null, h('tr', null, ['Date', 'Author', 'Post', 'Status', 'Empty fields', ''].map((t) => h('th', { scope: 'col' }, t)))),
+                  h('tbody', null, rows))));
+          }
+
+  /* ---- form helpers ---- */
+  function field(label, control, hint) {
+    if (!control.id) control.id = FB.nextId('f');
+    return h('div', { class: 'field' }, h('label', { for: control.id }, label), control, hint ? h('small', { class: 'hint' }, hint) : null);
+  }
+  const input = (name, value, attrs) => h('input', { type: 'text', name, value: value == null ? '' : value, ...attrs });
+  const select = (name, options, value) =>
+    h('select', { name }, options.map((o) => h('option', { value: o.value, selected: String(o.value) === String(value == null ? '' : value) }, o.label)));
+  const text = (name, value, rows) => h('textarea', { name, rows: rows || 4 }, value || '');
+  const formData = (form) => Object.fromEntries(new FormData(form).entries());
+
+  /* ---- posts ---- */
+  async function postsList() {
+    const posts = await api.listFeed({ limit: 500 });
+    const rows = posts.map((p) => {
+      const del = h('button', { type: 'button', class: 'btn btn-small' }, 'Delete');
+      del.addEventListener('click', () => {
+        if (!confirm('Delete this post and its comments?')) return;
+        run(del, async () => { await api.deletePost(p.id); ui.flash('Post deleted.'); FB.app.render(); });
+      });
+      return h('tr', null,
+        h('td', null, h('a', { href: '#/admin/posts/' + p.id, title: 'Edit this post' }, h('time', { datetime: p.created_at }, FB.fullDate(p.created_at)))),
+        h('td', null, ui.profileLink(p.author)),
+        h('td', null,
+          p.kind && p.kind !== 'status' ? h('a', { class: 'kind kind-media', href: '#/admin/posts/' + p.id, title: 'Edit this post' }, (FB.media.KINDS.find((k) => k[0] === p.kind) || [])[1] || p.kind) : null,
+          p.kind && p.kind !== 'status' ? ' ' : null,
+          p.title ? h('strong', null, p.title + ': ') : null,
+          FB.markup.plain(p.body, 90) || FB.media.summary(p, api.nameOf)),
+        h('td', null, p.categories && p.categories.length ? p.categories.map((c) => c.name).join(', ') : '\u2014'),
+        h('td', { class: 'num' }, p.comments.length),
+        h('td', { class: 'num' }, p.likes.length),
+        h('td', { class: 'row-actions' }, h('a', { class: 'btn btn-small', href: '#/admin/posts/' + p.id }, 'Edit'), ' ', del));
+    });
+    return h('div', null,
+      h('p', { class: 'toolbar' }, h('a', { class: 'btn btn-primary', href: '#/admin/posts/new' }, 'New post'), ' ', h('span', { class: 'meta' }, FB.plural(posts.length, 'post'))),
+      h('div', { class: 'table-wrap' },
+        h('table', { class: 'table' },
+          h('thead', null, h('tr', null, ['Date', 'Author', 'Post', 'Category', 'Comments', 'Likes', ''].map((t) => h('th', { scope: 'col' }, t)))),
+          h('tbody', null, rows))));
+  }
+
+  async function postForm(id) {
+    const existing = id === 'new' ? null : await api.getPost(id);
+    if (id !== 'new' && !existing) return ui.empty('That post does not exist.');
+    const back = FB.editReturn || '#/admin/posts'; // where Edit was clicked (a post card), if anywhere
+    FB.editReturn = null;
+    const p = existing || { author_id: api.ctx.me.id, title: '', body: '', category_id: '', tags: [], kind: 'status', media: {}, created_at: new Date().toISOString() };
+    // A draft keeps its category, tags and a snapshot of the media fields inside media.
+    const isDraft = !!(existing && existing.media && existing.media.draft);
+    const draftData = isDraft ? existing.media : null;
+    const startCats = isDraft ? draftData.category_ids || (draftData.category_id ? [draftData.category_id] : []) : (p.categories || []).map((c) => c.id);
+    const formValues = isDraft ? { tags: draftData.tags || '' } : { tags: (p.tags || []).join(', ') };
+
+    // Categories: any number can be ticked, and a new one can be added here without visiting the Categories tab.
+    const catBox = h('div', { class: 'member-picker cat-picker' });
+    const addCat = (c, checked) =>
+      catBox.append(h('label', { class: 'member-check' }, h('input', { type: 'checkbox', value: c.id, checked }), ' ', c.name));
+    const drawCats = () => {
+      const ticked = new Set(startCats);
+      sortedCategories().forEach((c) => addCat(c, ticked.has(c.id)));
+    };
+    drawCats();
+    const chosenCats = () => [...catBox.querySelectorAll('input:checked')].map((el) => el.value);
+    const newCat = input('new_category', '', { placeholder: 'New category name', maxlength: 60, 'aria-label': 'New category name' });
+    const newCatBtn = h('button', { type: 'button', class: 'btn btn-small' }, 'Add category');
+    const makeCat = () => {
+      if (!newCat.value.trim()) return;
+      run(newCatBtn, async () => {
+        const c = await FB.db.saveCategory({ name: newCat.value });
+        await api.refreshDirectory();
+        const ticked = chosenCats();
+        catBox.replaceChildren();
+        sortedCategories().forEach((x) => addCat(x, x.id === c.id || ticked.includes(x.id)));
+        newCat.value = '';
+        ui.flash('Category added.');
+      });
+    };
+    newCatBtn.addEventListener('click', makeCat);
+    newCat.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); makeCat(); }
+    });
+
+    const body = text('body', p.body, 8);
+    ui.mentionable(body);
+    const preview = h('div', { class: 'post-content markup preview', 'aria-live': 'polite' });
+    const paint = () => preview.replaceChildren(FB.markup.render(body.value));
+    body.addEventListener('input', paint);
+    paint();
+
+    // The post type decides which media fields appear; the text becomes an optional caption.
+    const kindSel = select('kind', FB.media.KINDS.map(([value, label]) => ({ value, label })), p.kind || 'status');
+    const authorSel = select('author_id', sortedProfiles().map((a) => ({ value: a.id, label: `${a.display_name} (@${a.handle})` })), p.author_id);
+    const slot = h('div', { class: 'kind-slot' });
+    const controlsOf = () => [...slot.querySelectorAll('input, textarea, select')].filter((el) => el.type !== 'file');
+    const snapshot = () => controlsOf().map((el) => (el.type === 'radio' || el.type === 'checkbox' ? el.checked : el.value));
+    const restore = (saved) => {
+      const els = controlsOf();
+      if (!Array.isArray(saved) || saved.length !== els.length) return;
+      els.forEach((el, i) => {
+        if (el.type === 'radio' || el.type === 'checkbox') el.checked = saved[i] === true;
+        else el.value = saved[i];
+        el.dispatchEvent(new Event('input'));
+      });
+    };
+    let fields = null;
+    let restored = false; // a draft's saved field values are put back once, on first render
+    const setKind = (kind, media) => {
+      const restoring = isDraft && kind === p.kind && !restored;
+      fields = ui.kindFields(kind, isDraft ? {} : media, { excludeId: authorSel.value });
+      slot.replaceChildren(fields.el);
+      if (restoring) {
+        restore(draftData.controls);
+        restored = true;
+      }
+      body.required = kind === 'status' && !isDraft;
+    };
+    setKind(kindSel.value, p.kind === kindSel.value ? p.media : {});
+    kindSel.addEventListener('change', () => setKind(kindSel.value, kindSel.value === p.kind ? p.media : {}));
+    // The recipient list depends on the author (groups they belong to), so rebuild it when the author changes.
+    authorSel.addEventListener('change', () => {
+      if (kindSel.value === 'wrote') setKind('wrote', {});
+    });
+
+    const citeField = field('Source (optional)', input('cite', isDraft ? draftData.cite || '' : (p.media && p.media.cite) || '', { placeholder: 'https://\u2026 or #/profile/handle or #/post/id' }), 'Cite where this post comes from. Adds "cites \u2026 as the source" to Recent Activity.');
+    // Breaking News has its own news and photo sources, so the general one is hidden for it.
+    const syncCite = () => { citeField.style.display = kindSel.value === 'breaking' ? 'none' : ''; };
+    kindSel.addEventListener('change', syncCite);
+    syncCite();
+    const citeOf = (d) => (d.kind === 'breaking' ? '' : String(d.cite || '').trim());
+
+    const save = h('button', { type: 'submit', class: 'btn btn-primary' }, !existing || isDraft ? 'Publish post' : 'Save changes');
+    // Drafts skip validation. Only new posts and existing drafts can be drafted (a published post is not pulled back).
+    const draft = !existing || isDraft ? h('button', { type: 'button', class: 'btn' }, 'Save as draft') : null;
+    const form = h('form', { class: 'form' },
+      field('Author (act as)', authorSel, 'Posting as this person, brand or organization. Changing it moves the post, and its activity lines, to that profile.'),
+      field('Post type', kindSel, 'Status is text only. Photo, gallery, video, music, check-in and friend posts can also carry a caption.'),
+      field('Title (optional)', input('title', p.title)),
+      field('Body / caption', body, 'Markup: **bold**, *italic*, `code`, > quote, - list, #tag, @handle.'),
+      h('div', { class: 'field' }, h('span', { class: 'label' }, 'Preview'), preview),
+      slot,
+      citeField,
+      h('fieldset', { class: 'field' }, h('legend', null, 'Categories'), catBox, h('div', null, newCat, ' ', newCatBtn), h('small', { class: 'hint' }, 'Tick as many as apply. Type a name and Add category to create a new one.')),
+      field('Tags', input('tags', formValues.tags), 'Separate tags with commas; spaces stay inside a tag ("PBB Collab 3.0" becomes #pbbcollab30). #hashtags in the body are added automatically.'),
+      field('Date', input('created_at', FB.toInputDate(p.created_at), { type: 'datetime-local', required: true }), 'New posts default to now. Set an earlier date to backdate the post.'),
+      draft ? h('p', { class: 'hint' }, 'A post that is not valid yet cannot be published. Save it as a draft to finish it later; drafts are listed under Admin → Draft and are not visible to readers.') : null,
+      h('p', { class: 'form-actions' }, save, draft ? ' ' : null, draft, ' ', h('a', { class: 'btn', href: back }, 'Cancel')));
+
+    if (draft) {
+      draft.addEventListener('click', () => {
+        const d = formData(form);
+        run(draft, async () => {
+          await api.saveDraft({
+            id: existing ? existing.id : undefined,
+            author_id: d.author_id, title: d.title, body: d.body, category_ids: chosenCats(), tags: d.tags,
+            kind: d.kind, controls: snapshot(), cite: citeOf(d), created_at: FB.fromInputDate(d.created_at) || undefined
+          });
+          ui.flash('Saved to Draft.');
+          go('#/admin/drafts');
+        });
+      });
+    }
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const d = formData(form);
+      run(save, async () => {
+        const created_at = FB.fromInputDate(d.created_at);
+        const common = { author_id: d.author_id, title: d.title, body: d.body, category_ids: chosenCats(), tags: d.tags, kind: d.kind, media: { ...fields.read(), cite: citeOf(d) }, created_at };
+        if (existing) await api.updatePost({ ...common, id: existing.id });
+        else await api.createPost(common);
+        ui.flash(existing ? 'Post updated.' : 'Post published.');
+        go(existing ? back : '#/admin/posts');
+      });
+    });
+    return h('div', null, h('h2', { class: 'section-title' }, existing ? 'Edit post' : 'New post'), form);
+  }
+
+  /* ---- profiles ---- */
+  async function profilesList() {
+    const rows = sortedProfiles().map((p) => {
+      const del = h('button', { type: 'button', class: 'btn btn-small' }, 'Delete');
+      del.addEventListener('click', () => {
+        if (api.ctx.profiles.size <= 1) return ui.flash('At least one profile must remain.', 'error');
+        if (!confirm(`Delete ${p.display_name}? Their posts, comments and likes are removed too.`)) return;
+        run(del, async () => {
+          await FB.db.deleteProfile(p.id);
+          await api.refreshDirectory();
+          ui.flash('Profile deleted.');
+          FB.app.renderAll();
+        });
+      });
+      return h('tr', null,
+        h('td', null, ui.avatar(p, 'xs')),
+        h('td', null, ui.profileLink(p)),
+        h('td', null, '@' + p.handle),
+        h('td', null, FB.KINDS[p.kind]),
+        h('td', null, p.location || '\u2014'),
+        h('td', { class: 'row-actions' }, h('a', { class: 'btn btn-small', href: '#/admin/profiles/' + p.id }, 'Edit'), ' ', del));
+    });
+    return h('div', null,
+      h('p', { class: 'toolbar' }, h('a', { class: 'btn btn-primary', href: '#/admin/profiles/new' }, 'New profile'), ' ', h('span', { class: 'meta' }, FB.plural(rows.length, 'profile'))),
+      h('div', { class: 'table-wrap' },
+        h('table', { class: 'table' },
+          h('thead', null, h('tr', null, ['', 'Name', 'Handle', 'Type', 'Location', ''].map((t) => h('th', { scope: 'col' }, t)))),
+          h('tbody', null, rows))));
+  }
+
+  // Radio swatches for avatar color / cover style (shared by the profile and group forms).
+  const swatches = (name, count, current, cls) =>
+    h('fieldset', { class: 'swatches' }, h('legend', null, name === 'avatar_class' ? 'Avatar color' : 'Cover style'),
+      Array.from({ length: count }, (_, i) => i + 1).map((n) =>
+        h('label', { class: 'swatch' },
+          h('input', { type: 'radio', name, value: n, checked: n === Number(current) }),
+          h('span', { class: `swatch-box ${cls}${n}` }, n))));
+
+  async function profileForm(id) {
+    const existing = id === 'new' ? null : api.ctx.profiles.get(id);
+    if (id !== 'new' && !existing) return ui.empty('That profile does not exist.');
+    const p = existing || { handle: '', display_name: '', kind: 'person', tagline: '', bio: '', location: '', website: '', avatar_class: 1, cover_class: 1 };
+
+    const save = h('button', { type: 'submit', class: 'btn btn-primary' }, existing ? 'Save changes' : 'Create profile');
+
+    // Photos are cropped to a square JPEG and stored with the profile (data URLs).
+    // The profile photo (256px square) is the avatar; the optional cover photo (960x315) is the banner on the profile page.
+    const picker = (key, side, noneText) => {
+      const state = { value: key === 'photo' ? (ui.photoOf(p) ? p.photo : '') : (ui.coverOf(p) ? p.cover : '') };
+      const preview = h('span', { class: 'photo-preview' });
+      const paint = () => preview.replaceChildren(state.value
+        ? (key === 'photo' ? ui.avatar({ ...p, photo: state.value, display_name: p.display_name || 'Preview' }, 'lg') : h('img', { class: 'cover-preview', src: state.value, alt: 'Cover photo preview' }))
+        : h('span', { class: 'meta' }, noneText));
+      paint();
+      const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', id: FB.nextId('f') });
+      file.addEventListener('change', async () => {
+        const f = file.files && file.files[0];
+        if (!f) return;
+        try {
+          state.value = key === 'photo' ? await ui.squareImage(f, side) : await ui.coverImage(f, 960, 315);
+          paint();
+        } catch (err) {
+          ui.flash(err.message, 'error');
+        }
+      });
+      const remove = h('button', { type: 'button', class: 'btn btn-small' }, 'Remove');
+      remove.addEventListener('click', () => { state.value = ''; file.value = ''; paint(); });
+      return { state, file, preview, remove };
+    };
+    const photoPick = picker('photo', 256, 'No photo. The initials avatar is used.');
+    const coverPick = picker('cover', 0, 'No cover photo. The color pattern below is used.');
+    const form = h('form', { class: 'form' },
+      field('Display name', input('display_name', p.display_name, { required: true })),
+      field('Handle', input('handle', p.handle, { required: true, pattern: '[A-Za-z0-9_]{2,30}' }), 'Used in @mentions and the profile URL. Letters, numbers, underscore.'),
+      field('Type', select('kind', Object.entries(FB.KINDS).map(([value, label]) => ({ value, label })), p.kind), 'People and pages can post, comment and like, and can join any number of groups. Groups are managed on the Groups tab.'),
+      field('Profile photo', photoPick.file, 'Optional. The profile picture (avatar) for this person, brand or organization.'),
+      h('div', { class: 'field' }, photoPick.preview, ' ', photoPick.remove),
+      field('Photo source URL', input('photo_source', p.photo_source || '', { type: 'url', placeholder: 'https://' }), 'Where the photo came from (credit). Appears in Recent Activity as "uploads a photo from …".'),
+      field('Cover photo', coverPick.file, 'Optional. The wide banner at the top of the profile page (cropped to 960 x 315). Replaces the color pattern.'),
+      h('div', { class: 'field' }, coverPick.preview, ' ', coverPick.remove),
+      field('Cover photo source URL', input('cover_source', p.cover_source || '', { type: 'url', placeholder: 'https://' }), 'Where the cover photo came from (credit). Appears in Recent Activity as "uploads a cover photo from …".'),
+      field('Tagline', input('tagline', p.tagline)),
+      field('Bio', text('bio', p.bio, 3)),
+      field('Location', input('location', p.location)),
+      field('Website', input('website', p.website, { type: 'url', placeholder: 'https://' })),
+      swatches('avatar_class', 8, p.avatar_class, 'av-'),
+      swatches('cover_class', 4, p.cover_class, 'cover-'),
+      h('p', { class: 'form-actions' }, save, ' ', h('a', { class: 'btn', href: '#/admin/profiles' }, 'Cancel')));
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const d = formData(form);
+      run(save, async () => {
+        const saved = await FB.db.saveProfile({
+          ...(existing || {}),
+          display_name: d.display_name.trim(), handle: d.handle, kind: d.kind,
+          tagline: d.tagline.trim(), bio: d.bio.trim(), location: d.location.trim(), website: d.website.trim(),
+          avatar_class: Number(d.avatar_class), cover_class: Number(d.cover_class),
+          photo: photoPick.state.value || null, photo_source: photoPick.state.value ? FB.media.citeLink(d.photo_source) || null : null,
+          cover: coverPick.state.value || null, cover_source: coverPick.state.value ? FB.media.citeLink(d.cover_source) || null : null
+        });
+        // "[Name] uploads a photo / a cover photo from <source>" in Recent Activity; refreshed whenever the image or its source changes.
+        const logged = await FB.db.listActivities({ actorId: saved.id, limit: 500 });
+        for (const [verb, img, src] of [['uploaded', 'photo', 'photo_source'], ['cover', 'cover', 'cover_source']]) {
+          const was = logged.some((a) => a.verb === verb && a.target_id === saved.id);
+          const changed = ((existing && existing[img]) || '') !== (saved[img] || '') || ((existing && existing[src]) || '') !== (saved[src] || '');
+          if (!changed && (was || !(saved[img] && saved[src]))) continue;
+          await FB.db.removeActivity({ actor_id: saved.id, verb, target_id: saved.id });
+          if (saved[img] && saved[src]) {
+            await FB.db.addActivity({ actor_id: saved.id, verb, target_type: 'profile', target_id: saved.id, post_id: null, source_url: saved[src] });
+          }
+        }
+        await api.refreshDirectory();
+        ui.flash(existing ? 'Profile updated.' : 'Profile created.');
+        FB.app.renderAll();
+        go('#/profile/' + saved.handle);
+      });
+    });
+    return h('div', null, h('h2', { class: 'section-title' }, existing ? 'Edit profile' : 'New profile'), form);
+  }
+
+  /* ---- groups: collections of people and pages ---- */
+  async function groupsList() {
+    const rows = [...api.ctx.groups.values()].sort((a, b) => a.name.localeCompare(b.name)).map((g) => {
+      const del = h('button', { type: 'button', class: 'btn btn-small' }, 'Delete');
+      del.addEventListener('click', () => {
+        if (!confirm(`Delete the group "${g.name}"? Its members stay; their "joined" posts for this group are removed.`)) return;
+        run(del, async () => { await FB.db.deleteGroup(g.id); await api.refreshDirectory(); ui.flash('Group deleted.'); FB.app.renderAll(); });
+      });
+      return h('tr', null,
+        h('td', null, ui.groupAvatar(g, 'xs')),
+        h('td', null, h('a', { href: '#/group/' + g.slug }, g.name)),
+        h('td', null, g.slug),
+        h('td', { class: 'num' }, (api.ctx.membersOf.get(g.id) || []).length),
+        h('td', { class: 'row-actions' }, h('a', { class: 'btn btn-small', href: '#/admin/groups/' + g.id }, 'Edit'), ' ', del));
+    });
+    return h('div', null,
+      h('p', { class: 'toolbar' }, h('a', { class: 'btn btn-primary', href: '#/admin/groups/new' }, 'New group'), ' ', h('span', { class: 'meta' }, FB.plural(rows.length, 'group'))),
+      h('div', { class: 'table-wrap' },
+        h('table', { class: 'table' },
+          h('thead', null, h('tr', null, ['', 'Name', 'Address', 'Members', ''].map((t) => h('th', { scope: 'col' }, t)))),
+          h('tbody', null, rows))));
+  }
+
+  async function groupForm(id) {
+    const existing = id === 'new' ? null : api.ctx.groups.get(id);
+    if (id !== 'new' && !existing) return ui.empty('That group does not exist.');
+    const g = existing || { name: '', slug: '', tagline: '', bio: '', location: '', avatar_class: 1, cover_class: 1 };
+    const current = new Set(existing ? api.ctx.membersOf.get(existing.id) || [] : []);
+
+    // A person or a page can be in any number of groups, so every profile is offered.
+    const memberGroup = (title, list) => h('fieldset', { class: 'member-picker' }, h('legend', null, title),
+      list.map((p) => h('label', { class: 'member-check' }, h('input', { type: 'checkbox', name: 'members', value: p.id, checked: current.has(p.id) }), ' ', p.display_name, ' ', h('span', { class: 'meta' }, '@' + p.handle))));
+    const all = sortedProfiles();
+
+    const save = h('button', { type: 'submit', class: 'btn btn-primary' }, existing ? 'Save changes' : 'Create group');
+    const form = h('form', { class: 'form' },
+      field('Group name', input('name', g.name, { required: true, maxlength: 80 })),
+      field('Address', input('slug', g.slug, { placeholder: 'created from the name' }), 'Used in the group URL (#/group/address).'),
+      field('Tagline', input('tagline', g.tagline)),
+      field('About', text('bio', g.bio, 3)),
+      field('Location', input('location', g.location)),
+      swatches('avatar_class', 8, g.avatar_class, 'av-'),
+      swatches('cover_class', 4, g.cover_class, 'cover-'),
+      memberGroup('People', all.filter((p) => p.kind === 'person')),
+      memberGroup('Pages', all.filter((p) => p.kind === 'page')),
+      h('p', { class: 'meta' }, 'Adding members here is silent. To announce a join, create a "Joined" post.'),
+      h('p', { class: 'form-actions' }, save, ' ', h('a', { class: 'btn', href: '#/admin/groups' }, 'Cancel')));
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const d = Object.fromEntries(fd.entries());
+      run(save, async () => {
+        const saved = await FB.db.saveGroup({
+          ...(existing || {}),
+          name: d.name.trim(), slug: d.slug, tagline: d.tagline.trim(), bio: d.bio.trim(), location: d.location.trim(),
+          avatar_class: Number(d.avatar_class), cover_class: Number(d.cover_class)
+        });
+        await api.refreshDirectory();
+        await api.setGroupMembers(saved.id, fd.getAll('members'));
+        ui.flash(existing ? 'Group updated.' : 'Group created.');
+        FB.app.renderAll();
+        go('#/group/' + saved.slug);
+      });
+    });
+    return h('div', null, h('h2', { class: 'section-title' }, existing ? 'Edit group' : 'New group'), form);
+  }
+
+  /* ---- categories ---- */
+  async function categories() {
+    const counts = await api.categoryCounts();
+    const refresh = async () => { await api.refreshDirectory(); FB.app.renderAll(); };
+
+    const rowFor = (c) => {
+      const name = input('name', c.name, { 'aria-label': 'Category name', required: true });
+      const slug = input('slug', c.slug, { 'aria-label': 'Slug', required: true });
+      const saveBtn = h('button', { type: 'submit', class: 'btn btn-small' }, 'Save');
+      const del = h('button', { type: 'button', class: 'btn btn-small' }, 'Delete');
+      const form = h('form', { class: 'inline-form' }, name, slug, h('span', { class: 'meta' }, FB.plural(counts[c.id] || 0, 'post')), saveBtn, del);
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        run(saveBtn, async () => { await FB.db.saveCategory({ ...c, name: name.value, slug: slug.value }); ui.flash('Category saved.'); await refresh(); });
+      });
+      del.addEventListener('click', () => {
+        if (!confirm('Delete this category? Its posts stay, but become uncategorized.')) return;
+        run(del, async () => { await FB.db.deleteCategory(c.id); ui.flash('Category deleted.'); await refresh(); });
+      });
+      return h('li', null, form);
+    };
+
+    const newName = input('name', '', { placeholder: 'New category name', 'aria-label': 'New category name', required: true });
+    const addBtn = h('button', { type: 'submit', class: 'btn btn-primary btn-small' }, 'Add category');
+    const addForm = h('form', { class: 'inline-form' }, newName, addBtn);
+    addForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      run(addBtn, async () => { await FB.db.saveCategory({ name: newName.value }); ui.flash('Category added.'); await refresh(); });
+    });
+
+    return h('div', null,
+      h('ul', { class: 'cat-admin' }, sortedCategories().map(rowFor)),
+      h('h2', { class: 'section-title' }, 'Add a category'), addForm);
+  }
+
+  /* ---- data ---- */
+  async function data() {
+    const counts = await FB.db.counts();
+    const local = FB.db instanceof FB.LocalAdapter;
+
+    const exportBtn = h('button', { type: 'button', class: 'btn' }, 'Export JSON');
+    exportBtn.addEventListener('click', () => run(exportBtn, async () => {
+      const blob = new Blob([JSON.stringify(await FB.db.exportAll(), null, 2)], { type: 'application/json' });
+      const a = h('a', { href: URL.createObjectURL(blob), download: 'facebuko-export.json' });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(a.href);
+    }));
+
+    const file = h('input', { type: 'file', accept: 'application/json,.json', id: 'import-file' });
+    file.addEventListener('change', async () => {
+      const f = file.files[0];
+      if (!f) return;
+      const msg = local ? 'Importing replaces everything in the local database. Continue?'
+        : 'Import this file into Supabase? Rows with the same id are updated; nothing is deleted.';
+      if (!confirm(msg)) { file.value = ''; return; }
+      try {
+        const res = await FB.db.importAll(JSON.parse(await f.text()), (t, n, total) => ui.flash('Importing ' + t + ' ' + n + '/' + total + '\u2026'));
+        await api.refreshDirectory();
+        ui.flash(local ? 'Data imported.' : 'Imported into Supabase: ' + Object.entries(res).map(([k, v]) => v + ' ' + k).join(', ') + '.');
+        FB.app.renderAll();
+      } catch (err) {
+        ui.flash(err.message || 'Import failed.', 'error');
+      }
+      file.value = '';
+    });
+
+    const addBtn = h('button', { type: 'button', class: 'btn btn-primary' }, 'Add sample posts & activities');
+    addBtn.addEventListener('click', () => run(addBtn, async () => {
+      const n = await FB.db.addSample();
+      await api.refreshDirectory();
+      ui.flash(n.posts || n.groups ? `Added ${FB.plural(n.posts, 'post')}, ${FB.plural(n.groups, 'group')}, ${FB.plural(n.comments, 'comment')}, ${FB.plural(n.likes, 'like')} and ${FB.plural(n.activities, 'activity', 'activities')}.` : 'The sample content is already here.');
+      FB.app.renderAll();
+    }));
+
+    const resetBtn = h('button', { type: 'button', class: 'btn' }, 'Reset to sample data');
+    resetBtn.addEventListener('click', () => {
+      if (!confirm('Erase everything and restore the sample content?')) return;
+      run(resetBtn, async () => { await FB.db.reset(); await api.refreshDirectory(); ui.flash('Sample data restored.'); FB.app.renderAll(); });
+    });
+
+    const previewBtn = h('button', { type: 'button', class: 'btn' }, 'Create link previews for all posts');
+    previewBtn.addEventListener('click', () => run(previewBtn, async () => {
+      const r = await api.publishAllCovers((n, total) => ui.flash('Link previews ' + n + '/' + total + '\u2026'));
+      ui.flash('Saved ' + r.done + ' of ' + r.total + ' link previews.');
+    }));
+
+    return h('div', null,
+      h('dl', { class: 'info data-info' },
+        h('dt', null, 'Backend'), h('dd', null, FB.db.name() + (local && !FB.db.persistent ? ' \u2014 storage unavailable, changes last until you close the tab' : '')),
+        Object.entries(counts).map(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
+      FB.api.canPublishCover() ? h('p', null, previewBtn, ' ', h('span', { class: 'meta' }, 'Posts get a preview automatically when published; this builds it for the ones that already exist.')) : null,
+      local
+        ? h('div', null,
+            h('p', null, addBtn, ' ', h('span', { class: 'meta' }, 'Keeps your data and adds the sample posts, check-ins, friend-adds, comments and likes. Safe to run twice.')),
+            h('p', null, exportBtn),
+            h('p', { class: 'field' }, h('label', { for: 'import-file' }, 'Import a Facebuko export'), file),
+            h('p', null, resetBtn))
+              : h('div', null,
+                  h('p', null, exportBtn, ' ', h('span', { class: 'meta' }, 'Downloads everything in Supabase as one JSON file (the same format as the local backend).')),
+                  h('p', { class: 'field' }, h('label', { for: 'import-file' }, 'Import a Facebuko export (for example, the one downloaded from the local backend)'), file),
+                  h('p', { class: 'meta' }, 'Import adds and updates; it never deletes. Reset is only available with the local backend.')));
+  }
+
+  /* ---- account: change password, sign out ---- */
+  async function account() {
+    const auth = FB.auth;
+    const current = input('current', '', { type: 'password', required: true, autocomplete: 'current-password' });
+    const next = input('next', '', { type: 'password', required: true, autocomplete: 'new-password', minlength: FB.config.auth.minPasswordLength });
+    const again = input('again', '', { type: 'password', required: true, autocomplete: 'new-password' });
+    const save = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Change password');
+    const form = h('form', { class: 'form' },
+      field('Current password', current),
+      field('New password', next, `At least ${FB.config.auth.minPasswordLength} characters. A long passphrase is best; use one you use nowhere else.`),
+      field('Confirm new password', again),
+      h('p', { class: 'form-actions' }, save));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (next.value !== again.value) return ui.flash('The new passwords do not match.', 'error');
+      run(save, async () => {
+        await auth.changePassword(current.value, next.value);
+        form.reset();
+        ui.flash('Password changed.');
+      });
+    });
+
+    const out = h('button', { type: 'button', class: 'btn' }, 'Sign out');
+    out.addEventListener('click', () => run(out, async () => { await auth.signOut(); go('#/'); }));
+
+    return h('div', null,
+      h('dl', { class: 'info data-info' },
+        h('dt', null, 'Signed in as'), h('dd', null, auth.identity()),
+        h('dt', null, 'Login type'), h('dd', null, auth.mode === 'supabase' ? 'Supabase Auth' : 'Local (development only)')),
+      auth.mode === 'local'
+        ? h('p', { class: 'notice' }, 'Local login only keeps the Admin screens out of casual view. It cannot stop someone who controls this browser or edits the page. Switch to the Supabase backend before publishing (see README).')
+        : null,
+      h('h2', { class: 'section-title' }, 'Change password'), form,
+      h('h2', { class: 'section-title' }, 'Session'), h('p', null, out));
+  }
+
+  /* ---- shell ---- */
+  const TABS = [['posts', 'Posts'], ['drafts', 'Draft'], ['fix', 'Fix'], ['profiles', 'Profiles'], ['groups', 'Groups'], ['categories', 'Categories'], ['data', 'Data'], ['account', 'Account']];
+
+  FB.views.admin = async ([tab, sub]) => {
+    if (!FB.auth.isAdmin()) return FB.views.login(); // defense in depth; the router also checks
+    if (tab === 'later') tab = 'drafts'; // old bookmark
+    tab = TABS.some((t) => t[0] === tab) ? tab : 'posts';
+    let content;
+    if (tab === 'posts') content = sub ? await postForm(sub) : await postsList();
+    else if (tab === 'drafts') content = await draftList();
+    else if (tab === 'fix') content = await fixList();
+    else if (tab === 'profiles') content = sub ? await profileForm(sub) : await profilesList();
+    else if (tab === 'groups') content = sub ? await groupForm(sub) : await groupsList();
+    else if (tab === 'categories') content = await categories();
+    else if (tab === 'account') content = await account();
+    else content = await data();
+
+    return {
+      title: 'Admin',
+      node: h('div', { class: 'view admin' },
+        h('header', { class: 'view-header' }, h('h1', { class: 'view-title' }, 'Admin'), h('p', { class: 'meta' }, 'Manage content, profiles and data')),
+        h('nav', { class: 'tabs', 'aria-label': 'Admin sections' }, TABS.map(([key, label]) => h('a', { href: '#/admin/' + key, 'aria-current': key === tab ? 'page' : null }, label))),
+        h('div', { class: 'admin-body' }, content))
+    };
+  };
+})();

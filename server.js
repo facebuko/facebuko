@@ -1,0 +1,205 @@
+/* Facebuko local server: serves the site and keeps the data in files on disk, so clearing the browser,
+ * using another browser or a private window never loses anything.
+ *   node server.js            -> http://localhost:8080   (PORT=3000 node server.js to change the port)
+ * Data:   data/facebuko.json   the whole database, same JSON as Admin -> Data -> Export JSON
+ *         data/auth.json       the local admin's password hash (development sign-in only)
+ *         data/og/             link-preview cover of each post (og/<post id>.jpg), made when the post is published
+ *         data/backups/        a copy of the previous database, at most one every 10 minutes (last 100 kept)
+ * Shareable post links are /p/<post id>: that page carries the Open Graph tags (title, text, cover image) that
+ * Facebook, Messenger, Threads, X and others read, then sends visitors on to the post.
+ * For a public site run it behind your domain: HOST=0.0.0.0 PUBLIC_URL=https://your.domain node server.js
+ * No dependencies. By default it listens on this computer only (127.0.0.1). */
+'use strict';
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = __dirname;
+const DATA = path.join(ROOT, 'data');
+const BACKUPS = path.join(DATA, 'backups');
+const OG = path.join(DATA, 'og');
+const PORT = Number(process.env.PORT) || 8080;
+const HOST = process.env.HOST || '127.0.0.1';
+const MAX_BODY = 64 * 1024 * 1024; // uploaded photos are stored in the data as data URLs
+const MAX_IMAGE = 3 * 1024 * 1024;
+const BACKUP_EVERY_MS = 10 * 60 * 1000;
+const KEEP_BACKUPS = 100;
+
+const FILES = { db: 'facebuko.json', auth: 'auth.json' };
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon'
+};
+// Only the site itself is served, never data/, server.js, db/ or supabase/.
+const PUBLIC = [/^\/index\.html$/, /^\/(css|js)\/[\w./-]+$/];
+
+fs.mkdirSync(BACKUPS, { recursive: true });
+fs.mkdirSync(OG, { recursive: true });
+
+function send(res, status, body, type) {
+  res.writeHead(status, { 'Content-Type': type || 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.end(body);
+}
+
+function backup(file) {
+  try {
+    if (!fs.existsSync(file)) return;
+    const last = fs.readdirSync(BACKUPS).filter((n) => n.startsWith('facebuko-')).sort().pop();
+    if (last && Date.now() - fs.statSync(path.join(BACKUPS, last)).mtimeMs < BACKUP_EVERY_MS) return;
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    fs.copyFileSync(file, path.join(BACKUPS, 'facebuko-' + stamp + '.json'));
+    fs.readdirSync(BACKUPS).filter((n) => n.startsWith('facebuko-')).sort().slice(0, -KEEP_BACKUPS)
+      .forEach((n) => fs.unlinkSync(path.join(BACKUPS, n)));
+  } catch (e) {
+    console.warn('Backup failed:', e.message);
+  }
+}
+
+// Write to a temp file and rename it, so a crash never leaves half a database behind.
+function writeAtomic(file, text) {
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, text);
+  fs.renameSync(tmp, file);
+}
+
+function readBody(req, max = MAX_BODY) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > max) {
+        reject(Object.assign(new Error('Too large'), { status: 413 }));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+// Writes must come from this site's own pages: same origin and a custom header
+// (a page on another origin cannot send that header without a CORS preflight, which is refused).
+function sameSiteWrite(req) {
+  if (req.headers['x-facebuko'] !== '1') return false;
+  const origin = req.headers.origin;
+  return !origin || new URL(origin).host === req.headers.host;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Link-preview cover of a post: data/og/<post id>.jpg, made by the browser when the post is published.
+async function ogApi(req, res, id) {
+  if (!UUID.test(id)) return send(res, 404, 'Not found');
+  const file = path.join(OG, id.toLowerCase() + '.jpg');
+  if (req.method === 'PUT' || req.method === 'DELETE') {
+    if (!sameSiteWrite(req)) return send(res, 403, 'Forbidden');
+    if (req.method === 'DELETE') {
+      fs.rmSync(file, { force: true });
+      return send(res, 204, '');
+    }
+    const body = await readBody(req, MAX_IMAGE);
+    if (body.length < 4 || body[0] !== 0xff || body[1] !== 0xd8 || body[2] !== 0xff) return send(res, 400, 'Not a JPEG');
+    writeAtomic(file, body);
+    return send(res, 204, '');
+  }
+  return send(res, 405, 'Method not allowed');
+}
+
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// Post text is Facebuko markup; the preview only needs it as plain words.
+const plain = (s, max) => {
+  const t = String(s || '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~>]/g, '').replace(/\s+/g, ' ').trim();
+  return t.length > max ? t.slice(0, max - 1).trimEnd() + '\u2026' : t;
+};
+
+// The shareable address of a post, /p/<post id>. Crawlers (Facebook, Messenger, X, Threads...) read the Open Graph
+// tags here; people are sent on to the post in the app.
+function sharePage(req, res, id) {
+  const base = (process.env.PUBLIC_URL || 'http://' + req.headers.host).replace(/\/+$/, '');
+  let post = null;
+  let author = null;
+  try {
+    const db = JSON.parse(fs.readFileSync(path.join(DATA, FILES.db), 'utf8'));
+    post = UUID.test(id) && (db.posts || []).find((p) => p.id === id.toLowerCase());
+    if (post && post.media && post.media.draft) post = null;
+    author = post && (db.profiles || []).find((p) => p.id === post.author_id);
+  } catch (e) { /* no database yet */ }
+  if (!post || !author) {
+    res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' });
+    return res.end();
+  }
+  const m = post.media || {};
+  const title = post.title || m.headline || author.display_name + ' on Facebuko';
+  const text = plain(post.body, 200) || plain(m.text || m.headline || m.title || '', 200) || 'A post by ' + author.display_name + ' on Facebuko.';
+  const url = base + '/p/' + post.id;
+  const image = fs.existsSync(path.join(OG, post.id + '.jpg')) ? base + '/og/' + post.id + '.jpg' : '';
+  const target = '/#/profile/' + encodeURIComponent(author.handle) + '#' + post.id;
+  const tags = [
+    ['property', 'og:site_name', 'Facebuko'], ['property', 'og:type', 'article'], ['property', 'og:title', title],
+    ['property', 'og:description', text], ['property', 'og:url', url],
+    ...(image ? [['property', 'og:image', image], ['property', 'og:image:type', 'image/jpeg'], ['property', 'og:image:width', '1200'], ['property', 'og:image:height', '630'], ['property', 'og:image:alt', 'Preview of ' + author.display_name + '\u2019s post']] : []),
+    ['name', 'twitter:card', image ? 'summary_large_image' : 'summary'], ['name', 'twitter:title', title], ['name', 'twitter:description', text],
+    ...(image ? [['name', 'twitter:image', image]] : []), ['name', 'description', text]
+  ].map(([k, n, v]) => '<meta ' + k + '="' + n + '" content="' + esc(v) + '">').join('\n');
+  const html = '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>' + esc(title) + '</title>\n' +
+    '<link rel="canonical" href="' + esc(url) + '">\n' + tags + '\n<meta http-equiv="refresh" content="0; url=' + esc(target) + '">\n' +
+    '</head><body><p><a href="' + esc(target) + '">Open this post on Facebuko</a></p></body></html>';
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Security-Policy': "default-src 'none'; img-src 'self'", 'X-Content-Type-Options': 'nosniff' });
+  res.end(req.method === 'HEAD' ? '' : html);
+}
+
+async function api(req, res, name) {
+  if (name.startsWith('og/')) return ogApi(req, res, name.slice(3));
+  const file = FILES[name];
+  if (!file) return send(res, 404, 'Not found');
+  const target = path.join(DATA, file);
+  if (req.method === 'GET') {
+    if (!fs.existsSync(target)) return send(res, 404, 'Empty');
+    return send(res, 200, fs.readFileSync(target), 'application/json');
+  }
+  if (req.method === 'PUT') {
+    if (!sameSiteWrite(req)) return send(res, 403, 'Forbidden');
+    const text = (await readBody(req)).toString('utf8');
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (e) {
+      return send(res, 400, 'Invalid JSON');
+    }
+    if (name === 'db' && !(parsed && Array.isArray(parsed.profiles) && Array.isArray(parsed.posts))) return send(res, 400, 'Not a Facebuko database');
+    if (name === 'db') backup(target);
+    writeAtomic(target, text);
+    return send(res, 204, '');
+  }
+  return send(res, 405, 'Method not allowed');
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    let pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (pathname.startsWith('/api/')) return await api(req, res, pathname.slice(5));
+    const share = pathname.match(/^\/p\/([^/]+)$/);
+    if (share && (req.method === 'GET' || req.method === 'HEAD')) return sharePage(req, res, share[1]);
+    const og = pathname.match(/^\/og\/([0-9a-f-]{36})\.jpg$/i);
+    if (og && (req.method === 'GET' || req.method === 'HEAD')) {
+      const file = path.join(OG, og[1].toLowerCase() + '.jpg');
+      if (!UUID.test(og[1]) || !fs.existsSync(file)) return send(res, 404, 'Not found');
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(req.method === 'HEAD' ? '' : fs.readFileSync(file));
+    }
+    if (pathname === '/') pathname = '/index.html';
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
+    if (pathname.includes('..') || !PUBLIC.some((re) => re.test(pathname))) return send(res, 404, 'Not found');
+    const file = path.join(ROOT, pathname);
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, 'Not found');
+    send(res, 200, fs.readFileSync(file), TYPES[path.extname(file)] || 'application/octet-stream');
+  } catch (e) {
+    send(res, e.status || 500, e.status === 413 ? 'Too large' : 'Server error');
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log('Facebuko is running at http://localhost:' + PORT);
+  console.log('Data is saved in ' + DATA + ' (keep this folder; it is your database).');
+});

@@ -1,0 +1,339 @@
+/* Images for sharing a post, drawn on a canvas (nothing is uploaded anywhere):
+ *   ui.shareImages.story(post) -> Blob   a 1080x1920 (9:16) PNG for Facebook and Instagram Stories
+ *   ui.shareImages.cover(post) -> { blob, url }   a 1200x630 link-preview cover that follows the author's cover photo
+ * Story rules (Meta): 9:16 at 1080x1920, and the top and bottom 14% (about 250 px) are left free of text because
+ * the app draws its own controls there. The whole comment thread is drawn; type shrinks to fit, and only when it
+ * cannot fit at the smallest size are the last comments replaced by a "+N more comments" line. */
+(function () {
+  'use strict';
+  const FB = window.FB;
+  const ui = (FB.ui = FB.ui || {});
+
+  const FONT = '"Lucida Grande", Tahoma, Verdana, Arial, sans-serif';
+  const COVER_COLORS = { 1: ['#6d84b4', '#7a90bc'], 2: ['#7f9a6a', '#8ba676'], 3: ['#c47a5a', '#cf8767'], 4: ['#8a6b9e', '#9777ab'] };
+  const AVATAR_COLORS = ['#3b5998', '#5b7a3d', '#b5532d', '#7a4b8f', '#1f7a7a', '#a8324f', '#9a6b00', '#5c6670'];
+  const STORY = { w: 1080, h: 1920, safe: 250 };
+
+  // Images are loaded with CORS so the canvas is never tainted; one that cannot be loaded that way is left out.
+  function load(src) {
+    return new Promise((resolve) => {
+      const url = src ? FB.media.imageUrl(src) : '';
+      if (!url) return resolve(null);
+      const img = new Image();
+      if (!/^data:/i.test(url)) img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  // Draws the image scaled to fill the box, cropped around its centre.
+  function cropFill(ctx, img, x, y, w, h) {
+    const s = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+    const sw = w / s;
+    const sh = h / s;
+    ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
+  }
+
+  // The profile's cover photo, or its cover colours when there is none.
+  function paintCover(ctx, x, y, w, h, profile, img) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    const c = COVER_COLORS[profile.cover_class] || COVER_COLORS[1];
+    const g = ctx.createLinearGradient(x, y, x + w, y + h);
+    g.addColorStop(0, c[0]);
+    g.addColorStop(1, c[1]);
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w, h);
+    if (img) cropFill(ctx, img, x, y, w, h);
+    ctx.restore();
+  }
+
+  // Facebuko avatars are flat squares (photo, or initials on the profile's colour).
+  function paintAvatar(ctx, x, y, size, profile, img) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, size, size);
+    ctx.clip();
+    ctx.fillStyle = AVATAR_COLORS[(profile.avatar_class || 1) - 1] || AVATAR_COLORS[0];
+    ctx.fillRect(x, y, size, size);
+    if (img) cropFill(ctx, img, x, y, size, size);
+    else {
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold ' + Math.round(size * 0.36) + 'px ' + FONT;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(FB.initials(profile.display_name), x + size / 2, y + size / 2 + 2);
+    }
+    ctx.restore();
+  }
+
+  function wrap(ctx, text, maxW) {
+    const out = [];
+    String(text || '').split('\n').forEach((par) => {
+      let line = '';
+      par.split(/\s+/).filter(Boolean).forEach((word) => {
+        while (ctx.measureText(word).width > maxW) { // a word wider than the box is broken
+          let n = word.length;
+          while (n > 1 && ctx.measureText(word.slice(0, n)).width > maxW) n--;
+          if (line) { out.push(line); line = ''; }
+          out.push(word.slice(0, n));
+          word = word.slice(n);
+        }
+        const t = line ? line + ' ' + word : word;
+        if (line && ctx.measureText(t).width > maxW) { out.push(line); line = word; } else line = t;
+      });
+      out.push(line);
+    });
+    while (out.length && out[out.length - 1] === '') out.pop();
+    return out;
+  }
+
+  // A wrapped paragraph: { h, draw(ctx, x, y) }.
+  function para(ctx, text, size, weight, color, maxW, maxLines) {
+    const font = weight + ' ' + size + 'px ' + FONT;
+    ctx.font = font;
+    let lines = wrap(ctx, text, maxW);
+    if (maxLines && lines.length > maxLines) {
+      lines = lines.slice(0, maxLines);
+      lines[maxLines - 1] = lines[maxLines - 1].slice(0, -2) + '\u2026';
+    }
+    const lh = Math.round(size * 1.32);
+    return {
+      h: lines.length * lh,
+      draw(c, x, y) {
+        c.font = font;
+        c.fillStyle = color;
+        lines.forEach((l, i) => c.fillText(l, x, y + i * lh + size));
+      }
+    };
+  }
+
+  const mediaSrc = (post) => {
+    const m = post.media || {};
+    return (m.images && m.images[0] && m.images[0].url) || m.cover || m.image || '';
+  };
+  const captionOf = (post) => {
+    const m = post.media || {};
+    return FB.markup.plain(post.body || '', 700) || m.headline || m.text || m.title || '';
+  };
+  // Top-level comments in order, each followed by its replies.
+  const orderedComments = (post) => {
+    const all = post.comments || [];
+    const tops = all.filter((c) => !c.parent_id).sort(FB.byDateAsc);
+    return tops.flatMap((c) => [c, ...all.filter((r) => r.parent_id === c.id).sort(FB.byDateAsc)]);
+  };
+  const commentText = (c) => [FB.markup.plain(c.body || '', 300), c.image_url ? '[photo]' : '', c.gif_url ? (String(c.gif_alt || '').trim() ? '*' + String(c.gif_alt).trim() + '* [GIF]' : '[GIF]') : ''].filter(Boolean).join(' ');
+
+  function toBlob(canvas, type, quality) {
+    return new Promise((resolve, reject) => {
+      try {
+        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('The image could not be created.'))), type, quality);
+      } catch (e) {
+        reject(new Error('The image could not be created.'));
+      }
+    });
+  }
+
+  /* ---------------- Story: 1080 x 1920 ---------------- */
+  async function story(post) {
+    const author = post.author;
+    const [coverImg, avatarImg, mediaImg] = await Promise.all([load(ui.coverOf(author)), load(ui.photoOf(author)), load(mediaSrc(post))]);
+    const comments = orderedComments(post);
+    const people = new Map();
+    comments.forEach((c) => people.set(c.author.id || c.author.handle, c.author));
+    const faces = new Map();
+    await Promise.all([...people].map(async ([k, p]) => faces.set(k, await load(ui.photoOf(p)))));
+    const canvas = document.createElement('canvas');
+    canvas.width = STORY.w;
+    canvas.height = STORY.h;
+    const ctx = canvas.getContext('2d');
+    const avail = STORY.h - STORY.safe * 2;
+    const CARD_X = 60;
+    const CARD_W = STORY.w - CARD_X * 2;
+    const PAD = 36;
+    const INNER = CARD_W - PAD * 2;
+    const caption = captionOf(post);
+
+    // s = type scale, limit = how many comments are drawn, capLines = caption line cap (0 = none).
+    const plan = (s, limit, capLines) => {
+      const items = [];
+      items.push({
+        h: 110,
+        draw(c, x, y) {
+          c.fillStyle = '#fff';
+          c.fillRect(x - 3, y - 3, 116, 116);
+          c.strokeStyle = '#d8dfea';
+          c.lineWidth = 2;
+          c.strokeRect(x - 3, y - 3, 116, 116);
+          paintAvatar(c, x, y, 110, author, avatarImg);
+          c.textAlign = 'left';
+          c.textBaseline = 'alphabetic';
+          c.font = 'bold 38px ' + FONT;
+          c.fillStyle = '#3b5998';
+          c.fillText(author.display_name, x + 136, y + 48);
+          c.font = '26px ' + FONT;
+          c.fillStyle = '#808080';
+          c.fillText(FB.fullDate(post.created_at), x + 136, y + 88);
+        }
+      });
+      if (post.title) items.push(para(ctx, post.title, Math.round(40 * s), 'bold', '#222', INNER, capLines));
+      if (caption) items.push(para(ctx, caption, Math.round(36 * s), 'normal', '#333', INNER, capLines));
+      if (mediaImg) {
+        const ih = Math.min(Math.round(560 * s), Math.round((INNER * mediaImg.naturalHeight) / mediaImg.naturalWidth));
+        items.push({
+          h: ih,
+          draw(c, x, y) {
+            c.save();
+            roundRect(c, x, y, INNER, ih, 14);
+            c.clip();
+            cropFill(c, mediaImg, x, y, INNER, ih);
+            c.restore();
+          }
+        });
+      }
+      const likes = (post.likes || []).length;
+      items.push(para(ctx, FB.plural(likes, 'like') + ' \u00b7 ' + FB.plural(comments.length, 'comment'), Math.round(28 * s), 'bold', '#808080', INNER));
+      // Comments sit in Facebuko's grey comment box, each with its square avatar on the left.
+      const rows = comments.slice(0, limit).map((cm) => {
+        const indent = cm.parent_id ? Math.round(72 * s) : 0;
+        const face = Math.round(64 * s);
+        const tx = indent + face + 16;
+        const bw = INNER - 24 - tx;
+        const name = para(ctx, cm.author.display_name, Math.round(28 * s), 'bold', '#3b5998', bw);
+        const body = para(ctx, commentText(cm), Math.round(28 * s), 'normal', '#333', bw);
+        const meta = para(ctx, FB.fullDate(cm.created_at), Math.round(22 * s), 'normal', '#808080', bw);
+        const rh = Math.max(face, name.h + body.h + meta.h + 4);
+        return {
+          h: rh,
+          draw(c, x, y) {
+            paintAvatar(c, x + indent, y, face, cm.author, faces.get(cm.author.id || cm.author.handle));
+            name.draw(c, x + tx, y);
+            body.draw(c, x + tx, y + name.h);
+            meta.draw(c, x + tx, y + name.h + body.h + 4);
+          }
+        };
+      });
+      if (rows.length) {
+        const rgap = Math.round(14 * s);
+        const bh = rows.reduce((n, r) => n + r.h, 0) + rgap * (rows.length - 1) + 24;
+        items.push({
+          h: bh,
+          draw(c, x, y) {
+            c.fillStyle = '#edeff4';
+            c.fillRect(x, y, INNER, bh);
+            c.fillStyle = '#d8dfea';
+            c.fillRect(x, y, INNER, 2);
+            let ry = y + 12;
+            rows.forEach((r) => {
+              r.draw(c, x + 12, ry);
+              ry += r.h + rgap;
+            });
+          }
+        });
+      }
+      if (limit < comments.length) items.push(para(ctx, '+' + FB.plural(comments.length - limit, 'more comment'), Math.round(28 * s), 'bold', '#808080', INNER));
+      items.push({
+        h: Math.round(30 * s),
+        draw(c, x, y) {
+          c.save();
+          c.font = 'bold ' + Math.round(26 * s) + 'px ' + FONT;
+          c.fillStyle = '#3b5998';
+          c.textAlign = 'center';
+          c.textBaseline = 'top';
+          c.fillText('Visit: facebuko.com for more.', x + INNER / 2, y);
+          c.restore();
+        }
+      });
+      const gap = Math.round(20 * s);
+      return { items, gap, h: PAD * 2 + items.reduce((n, i) => n + i.h, 0) + gap * (items.length - 1) };
+    };
+
+    let p = null;
+    for (const s of [1, 0.9, 0.8, 0.7, 0.6, 0.5]) {
+      p = plan(s, comments.length, 0);
+      if (p.h <= avail) break;
+    }
+    if (p.h > avail) { // too long even at the smallest type: keep the first comments and count the rest
+      for (let limit = comments.length - 1; limit >= 0; limit--) {
+        p = plan(0.5, limit, 12);
+        if (p.h <= avail) break;
+      }
+    }
+
+    paintCover(ctx, 0, 0, STORY.w, STORY.h, author, coverImg);
+    ctx.fillStyle = 'rgba(0, 0, 0, .45)';
+    ctx.fillRect(0, 0, STORY.w, STORY.h);
+    const top = STORY.safe + Math.max(0, Math.round((avail - p.h) / 2));
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, .35)';
+    ctx.shadowBlur = 40;
+    ctx.fillStyle = '#fff';
+    roundRect(ctx, CARD_X, top, CARD_W, Math.min(p.h, avail), 28);
+    ctx.fill();
+    ctx.restore();
+    let y = top + PAD;
+    p.items.forEach((item) => {
+      item.draw(ctx, CARD_X + PAD, y);
+      y += item.h + p.gap;
+    });
+    return toBlob(canvas, 'image/png');
+  }
+
+  /* ---------------- link cover: 1200 x 630 ----------------
+   * The preview image of a shared link (Open Graph): the post's featured photo (the first one of an album) as the
+   * background, or the author's profile cover when it has none, with the author's profile box and a post snippet. */
+  async function cover(post) {
+    const author = post.author;
+    const W = 1200;
+    const H = 630;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    const [photo, coverImg, avatarImg] = await Promise.all([load(mediaSrc(post)), load(ui.coverOf(author)), load(ui.photoOf(author))]);
+    if (photo) cropFill(ctx, photo, 0, 0, W, H);
+    else paintCover(ctx, 0, 0, W, H, author, coverImg);
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, 'rgba(0, 0, 0, .2)');
+    g.addColorStop(1, 'rgba(0, 0, 0, .72)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.font = 'bold 34px ' + FONT;
+    ctx.fillStyle = 'rgba(255, 255, 255, .9)';
+    ctx.fillText('facebuko', 60, 78);
+
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(54, 254, 164, 164);
+    paintAvatar(ctx, 60, 260, 152, author, avatarImg);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, .5)';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 56px ' + FONT;
+    ctx.fillText(author.display_name, 246, 332);
+    ctx.font = '30px ' + FONT;
+    ctx.fillText('@' + author.handle, 246, 376);
+    para(ctx, post.title || captionOf(post) || 'A post by ' + author.display_name, 34, 'normal', '#fff', W - 120, 2).draw(ctx, 60, 440);
+    ctx.restore();
+    const blob = await toBlob(canvas, 'image/jpeg', 0.88);
+    return { blob, url: canvas.toDataURL('image/jpeg', 0.85) };
+  }
+
+  ui.shareImages = { story, cover, STORY };
+})();

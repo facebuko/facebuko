@@ -1,0 +1,205 @@
+-- Facebuko schema for Supabase (PostgreSQL).
+-- Mirrors the tables used by js/db/local.js, so porting is: run this file in the
+-- Supabase SQL editor, set FB.config.backend = 'supabase' and add your keys.
+
+create extension if not exists pgcrypto;
+
+-- Actors: people and pages share one table. (Groups are separate: see `groups` below.)
+create table profiles (
+  id           uuid primary key default gen_random_uuid(),
+  handle       text not null unique check (handle ~ '^[a-z0-9_]{2,30}$'),
+  display_name text not null,
+  kind         text not null default 'person' check (kind in ('person', 'page')),
+  tagline      text,
+  bio          text,
+  location     text,
+  website      text,
+  avatar_class smallint not null default 1 check (avatar_class between 1 and 8),
+  cover_class  smallint not null default 1 check (cover_class between 1 and 4),
+  photo        text check (photo is null or photo ~ '^data:image/(png|jpeg|webp|gif);'),
+  photo_source text,
+  cover        text check (cover is null or cover ~ '^data:image/(png|jpeg|webp|gif);'), -- wide banner photo on the profile page
+  cover_source text,
+  created_at   timestamptz not null default now()
+);
+
+create table categories (
+  id         uuid primary key default gen_random_uuid(),
+  slug       text not null unique,
+  name       text not null,
+  created_at timestamptz not null default now()
+);
+
+-- Groups are not profiles or pages: they collect people and pages as members.
+-- A group's page shows a feed of its members' posts. A profile can be in many groups.
+create table groups (
+  id           uuid primary key default gen_random_uuid(),
+  slug         text not null unique,
+  name         text not null,
+  tagline      text,
+  bio          text,
+  location     text,
+  avatar_class smallint not null default 1 check (avatar_class between 1 and 8),
+  cover_class  smallint not null default 1 check (cover_class between 1 and 4),
+  created_at   timestamptz not null default now()
+);
+
+create table group_members (
+  id         uuid primary key default gen_random_uuid(),
+  group_id   uuid not null references groups (id) on delete cascade,
+  profile_id uuid not null references profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (group_id, profile_id)
+);
+create index group_members_profile_idx on group_members (profile_id);
+
+create table posts (
+  id          uuid primary key default gen_random_uuid(),
+  author_id   uuid not null references profiles (id) on delete cascade,
+  category_id uuid references categories (id) on delete set null, -- the first (primary) category
+  category_ids uuid[] not null default '{}', -- every category of the post (includes category_id)
+  body        text not null default '',  -- Facebuko markup (see js/markup.js); may be empty for media posts
+  tags        text[] not null default '{}',
+  -- Post type. photo/gallery: media.images; video: media.provider/ref/orientation
+  -- (embeds only, nothing is uploaded); music: media.title/artist/album/cover/audio_url/link;
+  -- checkin: media.place/address; friend: media.friend_id ("X added Y as a friend");
+  -- share: media.what/url/source/title/excerpt/images ("X shared a photo from <source>");
+  -- quote: media.text/by/bg (short text on a colored background);
+  -- milestone: media.title/category/when/place/image (a life event; the story is the post body);
+  -- join: media.group_id ("X joined the <group> group");
+  -- feeling: media.feeling, an id from a fixed list in js/media.js ("X is ðŸ˜Š feeling happy");
+  -- carousel: media.images (2 to 24 links) + media.shape (square | portrait | landscape thumbnail frame).
+  kind        text not null default 'status' check (kind in ('status', 'feeling', 'wrote', 'quote', 'breaking', 'photo', 'gallery', 'carousel', 'video', 'music', 'checkin', 'milestone', 'friend', 'follow', 'join', 'share')),
+  media       jsonb not null default '{}'::jsonb,
+  -- Profiles (people and pages) tagged with @handle in the text; the tagged profile's timeline shows the post.
+  mentions    uuid[] not null default '{}',
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index posts_created_at_idx on posts (created_at desc);
+create index posts_author_idx on posts (author_id);
+create index posts_tags_idx on posts using gin (tags);
+create index posts_mentions_idx on posts using gin (mentions);
+
+-- Replies are comments with a parent_id.
+create table comments (
+  id         uuid primary key default gen_random_uuid(),
+  post_id    uuid not null references posts (id) on delete cascade,
+  author_id  uuid not null references profiles (id) on delete cascade,
+  parent_id  uuid references comments (id) on delete cascade,
+  body       text not null default '',  -- may be empty when the comment is only a GIF
+  gif_url    text not null default '',  -- optional direct link to a GIF (not uploaded)
+  gif_alt    text not null default '',  -- describes the GIF (required when gif_url is set; shown as "*<alt>* [GIF]" in shared stories)
+  image_url  text not null default '',  -- optional photo: an https link or a small uploaded image (data URL)
+  image_source text not null default '', -- optional credit for the photo (https link or a link on this site)
+  created_at timestamptz not null default now()
+);
+create index comments_post_idx on comments (post_id);
+
+-- Likes target either a post or a comment, so target_id has no foreign key;
+-- the trigger below cleans up orphans.
+create table likes (
+  id          uuid primary key default gen_random_uuid(),
+  profile_id  uuid not null references profiles (id) on delete cascade,
+  target_type text not null check (target_type in ('post', 'comment')),
+  target_id   uuid not null,
+  created_at  timestamptz not null default now(),
+  unique (profile_id, target_type, target_id)
+);
+create index likes_target_idx on likes (target_type, target_id);
+
+create table activities (
+  id          uuid primary key default gen_random_uuid(),
+  actor_id    uuid not null references profiles (id) on delete cascade,
+  verb        text not null check (verb in ('posted', 'commented', 'replied', 'liked', 'cited', 'uploaded', 'cover')),
+  target_type text not null check (target_type in ('post', 'comment', 'profile')),
+  target_id   uuid not null,
+  post_id     uuid references posts (id) on delete cascade, -- null for profile activities such as "uploaded"
+  source_url  text,
+  created_at  timestamptz not null default now()
+);
+create index activities_created_at_idx on activities (created_at desc);
+
+create or replace function cleanup_target() returns trigger
+language plpgsql as $$
+begin
+  delete from likes      where target_id = old.id;
+  delete from activities where target_id = old.id;
+  return old;
+end $$;
+
+create trigger posts_cleanup    after delete on posts    for each row execute function cleanup_target();
+create trigger comments_cleanup after delete on comments for each row execute function cleanup_target();
+
+-- "X added Y as a friend" posts disappear when Y's profile is deleted.
+create or replace function cleanup_friend_posts() returns trigger
+language plpgsql as $$
+begin
+  -- "X added Y as a friend" and "X > Y" (wrote to Y) posts disappear with Y; Y is also untagged elsewhere.
+  delete from posts where (kind = 'friend' and media ->> 'friend_id' = old.id::text) or (kind = 'follow' and media ->> 'follow_id' = old.id::text) or (kind = 'wrote' and media ->> 'to_id' = old.id::text);
+  update posts set mentions = array_remove(mentions, old.id) where mentions @> array[old.id];
+  return old;
+end $$;
+
+create trigger profiles_cleanup after delete on profiles for each row execute function cleanup_friend_posts();
+
+-- "X joined the <group> group" posts disappear when the group is deleted.
+create or replace function cleanup_group_posts() returns trigger
+language plpgsql as $$
+begin
+  delete from posts where (kind = 'join' and media ->> 'group_id' = old.id::text) or (kind = 'wrote' and media ->> 'to_id' = old.id::text);
+  return old;
+end $$;
+
+create trigger groups_cleanup after delete on groups for each row execute function cleanup_group_posts();
+
+-- Aggregates used by the sidebars. security_invoker makes them respect the
+-- caller's Row Level Security instead of bypassing it.
+create view category_counts with (security_invoker = true) as
+  select cid as category_id, count(*)::int as total
+  from posts, unnest(category_ids) as cid
+  where cid in (select id from categories)
+  group by cid;
+
+create view tag_counts with (security_invoker = true) as
+  select tag, count(*)::int as total from posts, unnest(tags) as tag group by tag;
+
+-- ---------------------------------------------------------------------------
+-- Security: public read-only, administrator-only writes.
+--
+-- Passwords are handled entirely by Supabase Auth (bcrypt hashes in
+-- auth.users, which the API never exposes). The browser only holds the public
+-- anon key, so EVERYTHING below is what actually protects your data.
+-- ---------------------------------------------------------------------------
+
+-- Administrators are rows in this table. With RLS enabled and no policies, the
+-- API cannot read or change it; only is_admin() (security definer) looks at it.
+create table admins (
+  user_id uuid primary key references auth.users (id) on delete cascade
+);
+alter table admins enable row level security;
+
+create or replace function is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.admins where user_id = (select auth.uid()));
+$$;
+revoke all on function is_admin() from public;
+grant execute on function is_admin() to anon, authenticated;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['profiles', 'categories', 'groups', 'group_members', 'posts', 'comments', 'likes', 'activities'] loop
+    execute format('alter table %I enable row level security', t);
+    execute format('create policy "public read" on %I for select to anon, authenticated using (true)', t);
+    execute format('create policy "admin insert" on %I for insert to authenticated with check (is_admin())', t);
+    execute format('create policy "admin update" on %I for update to authenticated using (is_admin()) with check (is_admin())', t);
+    execute format('create policy "admin delete" on %I for delete to authenticated using (is_admin())', t);
+  end loop;
+end $$;
+
+-- After creating your user in Supabase (Authentication -> Users -> Add user),
+-- make that user the administrator (replace the email), then turn OFF public
+-- sign-ups in Authentication settings:
+--
+--   insert into admins (user_id) select id from auth.users where email = 'you@example.com';

@@ -1,0 +1,5 @@
+data/
+facebuko-export.json
+supabase/.temp/
+.env
+node_modules/
