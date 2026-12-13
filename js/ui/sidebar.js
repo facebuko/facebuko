@@ -46,8 +46,15 @@
     async right() {
       const [acts, tags] = await Promise.all([api.activities({ limit: 8 }), api.trendingTags(10)]);
       const profiles = [...api.ctx.profiles.values()];
-      const people = (kinds, limit) =>
-        profiles.filter((p) => kinds.includes(p.kind)).slice(0, limit);
+      // The sidebar shows a different handful each time it is drawn; the Pages and People lists show everyone, A to Z.
+      const people = (kinds, limit) => {
+        const list = profiles.filter((p) => kinds.includes(p.kind));
+        for (let i = list.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [list[i], list[j]] = [list[j], list[i]];
+        }
+        return list.slice(0, limit);
+      };
       const profileRow = (p) =>
         h('li', { class: 'mini-profile' }, ui.avatar(p, 'xs'), h('div', null, ui.profileLink(p), h('p', { class: 'meta' }, p.tagline || FB.KINDS[p.kind])));
 

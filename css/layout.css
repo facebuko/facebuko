@@ -113,4 +113,6 @@ body.route-profile .col-right { display: none; }
 
   input[type="text"], input[type="search"], input[type="url"], input[type="datetime-local"], textarea, select { font-size: 16px; }
   .btn, .search-btn { min-height: 32px; }
+  /* the taller touch size must grow the button evenly, not just below the text */
+  .btn { display: inline-flex; align-items: center; justify-content: center; text-align: center; }
 }
