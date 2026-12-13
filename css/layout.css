@@ -12,7 +12,7 @@
   gap: 6px 14px; min-height: 42px; padding-top: 4px; padding-bottom: 4px;
 }
 .logo {
-  color: #fff; font: bold 26px/1 "lucida grande", tahoma, arial, sans-serif;
+  color: #fff; font: bold 26px/1 "lucida grande", "Facebuko Logo", tahoma, arial, sans-serif;
   letter-spacing: -1.5px; padding-bottom: 3px;
 }
 .logo:hover { text-decoration: none; }

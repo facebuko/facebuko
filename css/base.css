@@ -1,4 +1,11 @@
 /* Base: typography, forms and buttons in the spirit of 2010-era Facebook. */
+/* Lucida Grande ships only with macOS (not iPhone, Android or Windows). The logo falls back to this open lookalike. */
+@font-face {
+  font-family: "Facebuko Logo";
+  src: url("fonts/dejavu-sans-bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
 *, *::before, *::after { box-sizing: border-box; }
 
 :root {
