@@ -113,16 +113,10 @@
       return false;
     }
 
-    // app: { name, webUrl (opened when there is no share sheet), phoneUrl (opens the app's story screen on a phone) }
+    // app: { name, webUrl (opened when there is no share sheet) }
     async function shareStory(btn, app) {
       btn.disabled = true;
       try {
-        // A phone: copy the image (while the tap is still fresh), then jump straight to the app's story screen,
-        // where it is offered as "Add sticker". Web pages cannot hand an image to Instagram any more directly.
-        if (isPhone() && app.phoneUrl && await copyImage(storyReady.then((r) => r.blob))) {
-          say('Image copied. In ' + app.name + ', tap \u201cAdd sticker\u201d (or paste) to put it in the story.');
-          return void (location.href = app.phoneUrl);
-        }
         const { blob, file } = await storyReady;
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           try {
@@ -160,7 +154,7 @@
     const targets = [
       { label: 'Facebook Post', mark: 'f', cls: 'fb', run: () => { open('https://www.facebook.com/sharer/sharer.php?u=' + q(url)); if (!attached) say('Facebook cannot read a preview from this link; use the cover image below.'); } },
       { label: 'Facebook Story', mark: 'f', cls: 'fb', run: (b) => shareStory(b, { name: 'Facebook', webUrl: 'https://www.facebook.com/stories/create' }) },
-      { label: 'Instagram Story', mark: 'ig', cls: 'ig', run: (b) => shareStory(b, { name: 'Instagram', webUrl: 'https://www.instagram.com/', phoneUrl: 'instagram://story-camera' }) },
+      { label: 'Instagram Story', mark: 'ig', cls: 'ig', run: (b) => shareStory(b, { name: 'Instagram', webUrl: 'https://www.instagram.com/' }) },
       { label: 'Messenger', mark: 'm', cls: 'ms', run: messenger },
       { label: 'Threads', mark: '@', cls: 'th', run: () => { open('https://www.threads.net/intent/post?text=' + q(text) + '&url=' + q(url)); if (!attached) say('Attach the cover image to your Threads post.'); } },
       { label: 'X', mark: 'X', cls: 'x', run: () => { open('https://twitter.com/intent/tweet?text=' + q(text) + '&url=' + q(url)); if (!attached) say('Attach the cover image to your post on X.'); } }
