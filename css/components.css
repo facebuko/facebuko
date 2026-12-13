@@ -374,6 +374,12 @@
 .share-x { background: #111; }
 .share-status { padding-bottom: 4px; }
 .share-cover { padding: 4px 14px 14px; }
+.share-story { display: flex; gap: 12px; align-items: flex-start; margin: 6px 14px 4px; padding: 10px; background: var(--gray-light, #f7f7f7); border: 1px solid var(--line); }
+.share-story[hidden] { display: none; }
+.share-story-img { flex: none; width: 90px; height: auto; border: 1px solid var(--line); background: #fff; }
+.share-story-body { min-width: 0; }
+.share-steps { margin: 4px 0 0; padding-left: 18px; list-style: decimal; }
+.share-steps li { margin: 0 0 6px; }
 .share-cover-img { display: block; width: 100%; height: auto; border: 1px solid var(--line); margin-bottom: 4px; }
 @media (max-width: 620px) {
   .share-dialog { width: 100%; margin: auto 0 0; border-width: 1px 0 0; border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom); }
