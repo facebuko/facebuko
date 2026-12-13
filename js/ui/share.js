@@ -97,53 +97,39 @@
       else if (FB.api.canPublishCover() && !(await FB.api.publishCover(post))) coverNote.textContent = 'The link preview could not be saved; the link still works.';
     }, () => { /* no cover: the link still works */ });
 
-    /* ---- Stories: a 1080 x 1920 image of the post with every comment, then the same steps as on Threads and X:
-     * save the image, open the app, pick the image there ---- */
-    let storyBlob = null;
-    let storyUrl = '';
-    const storyImg = h('img', { class: 'share-story-img', alt: 'Story image preview', width: 90, height: 160 });
-    const storyHead = h('strong');
-    const storySteps = h('ol', { class: 'share-steps' });
-    const storyBox = h('div', { class: 'share-story', hidden: true }, storyImg, h('div', { class: 'share-story-body' }, storyHead, storySteps));
-    dialog.addEventListener('close', () => { if (storyUrl) URL.revokeObjectURL(storyUrl); });
+    /* ---- Stories: a 1080 x 1920 image of the post with every comment. It is prepared as soon as the dialog opens, so
+     * tapping a Story button opens the phone's share sheet (Instagram / Facebook / Save Image) at once; elsewhere the
+     * image is put on the clipboard and the app's site is opened ---- */
+    const storyReady = ui.shareImages.story(post).then((blob) => ({ blob, file: new File([blob], fileBase + '-story.png', { type: 'image/png' }) }));
+    storyReady.catch(() => { /* reported when a Story button is used */ });
 
-    async function saveStory() {
-      const file = new File([storyBlob], fileBase + '-story.png', { type: 'image/png' });
-      if (isPhone() && navigator.canShare && navigator.canShare({ files: [file] })) {
-        try {
-          await navigator.share({ files: [file], title: post.author.display_name + ' on Facebuko' });
-          return say('Image ready. Choose Save Image (or your app) in the share sheet.');
-        } catch (e) {
-          if (e && e.name === 'AbortError') return say('');
+    async function copyImage(blob) {
+      try {
+        if (navigator.clipboard && window.ClipboardItem && window.isSecureContext) {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          return true;
         }
-      }
-      download(storyBlob, file.name);
-      say('Saved ' + file.name + ' (1080 \u00d7 1920).');
+      } catch (e) { /* not allowed: the file is downloaded instead */ }
+      return false;
     }
 
-    // app: { name, where (what to tap), appUrl (opens the app on a phone), webUrl (opens the site elsewhere) }
+    // app: { name, webUrl (opened when there is no share sheet) }
     async function shareStory(btn, app) {
       btn.disabled = true;
-      say('Preparing the story image\u2026');
       try {
-        if (!storyBlob) {
-          storyBlob = await ui.shareImages.story(post);
-          storyUrl = URL.createObjectURL(storyBlob);
-          storyImg.src = storyUrl;
+        const { blob, file } = await storyReady;
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ files: [file], title: post.author.display_name + ' on Facebuko' });
+            return say('Choose ' + app.name + ' in the share sheet.');
+          } catch (e) {
+            if (e && e.name === 'AbortError') return say('');
+          }
         }
-        const phone = isPhone();
-        const saveBtn = h('button', { type: 'button', class: 'btn btn-small' }, phone && navigator.canShare ? 'Share or save image' : 'Save image');
-        saveBtn.addEventListener('click', saveStory);
-        const openBtn = h('button', { type: 'button', class: 'btn btn-small btn-primary' }, 'Open ' + app.name);
-        openBtn.addEventListener('click', () => { if (phone) location.href = app.appUrl; else open(app.webUrl); });
-        storyHead.textContent = app.name + ' story';
-        storySteps.replaceChildren(
-          h('li', null, phone ? 'Save the image to your photos. ' : 'Save the image and move it to your phone (AirDrop, email or a cloud drive). ', saveBtn),
-          h('li', null, 'Open ' + app.name + '. ', openBtn),
-          h('li', null, app.where + ' Pick the image you just saved.'));
-        storyBox.hidden = false;
-        say('');
-        storyBox.scrollIntoView({ block: 'nearest' });
+        const copied = await copyImage(blob);
+        if (!copied) download(blob, file.name);
+        open(app.webUrl);
+        say(copied ? 'The story image is on your clipboard. Create a story in ' + app.name + ' and paste it.' : 'Saved ' + file.name + '. Create a story in ' + app.name + ' and pick the image.');
       } catch (err) {
         say(err.message || 'The story image could not be created.');
       } finally {
@@ -167,8 +153,8 @@
 
     const targets = [
       { label: 'Facebook Post', mark: 'f', cls: 'fb', run: () => { open('https://www.facebook.com/sharer/sharer.php?u=' + q(url)); if (!attached) say('Facebook cannot read a preview from this link; use the cover image below.'); } },
-      { label: 'Facebook Story', mark: 'f', cls: 'fb', run: (b) => shareStory(b, { name: 'Facebook', where: 'Tap Create story.', appUrl: 'https://www.facebook.com/stories/create', webUrl: 'https://www.facebook.com/stories/create' }) },
-      { label: 'Instagram Story', mark: 'ig', cls: 'ig', run: (b) => shareStory(b, { name: 'Instagram', where: 'Tap + \u2192 Story (or swipe right from the feed).', appUrl: 'instagram://story-camera', webUrl: 'https://www.instagram.com/' }) },
+      { label: 'Facebook Story', mark: 'f', cls: 'fb', run: (b) => shareStory(b, { name: 'Facebook', webUrl: 'https://www.facebook.com/stories/create' }) },
+      { label: 'Instagram Story', mark: 'ig', cls: 'ig', run: (b) => shareStory(b, { name: 'Instagram', webUrl: 'https://www.instagram.com/' }) },
       { label: 'Messenger', mark: 'm', cls: 'ms', run: messenger },
       { label: 'Threads', mark: '@', cls: 'th', run: () => { open('https://www.threads.net/intent/post?text=' + q(text) + '&url=' + q(url)); if (!attached) say('Attach the cover image to your Threads post.'); } },
       { label: 'X', mark: 'X', cls: 'x', run: () => { open('https://twitter.com/intent/tweet?text=' + q(text) + '&url=' + q(url)); if (!attached) say('Attach the cover image to your post on X.'); } }
@@ -188,7 +174,6 @@
       h('p', { class: 'share-sub' }, 'Share to'),
       list,
       status,
-      storyBox,
       coverBox
     );
     document.body.append(dialog);
