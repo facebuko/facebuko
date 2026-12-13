@@ -122,8 +122,9 @@ Update later with `cd /var/www/facebuko && sudo git pull`.
 Facebook, Messenger, Threads and X don't run JavaScript, so they need a real page with the preview tags. How it works with Supabase:
 
 1. **On save:** when you publish or edit a post, your browser (signed in as admin) draws its 1200×630 cover, uploads it to the public Supabase Storage bucket `og`, and saves the title/description in the **`post_previews`** table. Deleting the post removes both. (`db/schema.sql` creates the table and bucket; existing projects run `db/migrations/018_post_previews.sql` once.)
-2. **On share:** the Share dialog gives the link `https://your.domain/p/<post id>`. That address is served by the Cloudflare Worker [worker/index.js](worker/index.js), which only reads the saved row and returns the Open Graph tags (then redirects people to the post). Nothing is rendered at share time.
-3. **Existing posts:** Admin → Data → **Create link previews for all posts** (run once after importing).
+2. **On share:** the Share dialog gives the link `https://your.domain/p/<slug>` (e.g. `/p/maria-santos-posted-an-update-coffee-is-life-1a2b3c4d`). That address is served by the Cloudflare Worker [worker/index.js](worker/index.js), which only reads the saved row and returns the Open Graph tags (then redirects people to the post). `/p/<post id>` still works and redirects (301) to the slug. Nothing is rendered at share time.
+3. **SEO title and slug:** if a post has no title, saving builds one as *author + what they did + first sentence* ("Maria Santos posted an update: Coffee is life."). It is used as the preview/page title and for the slug; the slug is kept stable after the first save. Run `db/migrations/021_post_slugs.sql` in the SQL Editor **before** deploying this version (new columns `seo_title`, `slug`).
+4. **Existing posts:** Admin → Data → **Create link previews for all posts** (run once after importing or after migration 021; it also fills in the SEO title and slug).
 
 Setup on **Cloudflare** (GitHub Pages cannot run the Worker):
 

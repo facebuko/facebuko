@@ -58,6 +58,9 @@ create table posts (
   author_id   uuid not null references profiles (id) on delete cascade,
   category_id uuid references categories (id) on delete set null, -- the first (primary) category
   category_ids uuid[] not null default '{}', -- every category of the post (includes category_id)
+  title       text,                       -- optional heading shown on the post
+  seo_title   text,                       -- title for search results and link previews (built on save when title is empty)
+  slug        text,                       -- readable address: /p/<slug> (/p/<post id> redirects to it)
   body        text not null default '',  -- Facebuko markup (see js/markup.js); may be empty for media posts
   tags        text[] not null default '{}',
   -- Post type. photo/gallery: media.images; video: media.provider/ref/orientation
@@ -81,6 +84,7 @@ create table posts (
   updated_at  timestamptz not null default now()
 );
 create index posts_created_at_idx on posts (created_at desc);
+create unique index posts_slug_key on posts (slug) where slug is not null;
 create index posts_author_idx on posts (author_id);
 create index posts_tags_idx on posts using gin (tags);
 create index posts_mentions_idx on posts using gin (mentions);
@@ -210,10 +214,12 @@ create table post_previews (
   title         text not null,
   description   text not null,
   image_path    text not null, -- object name inside the "og" bucket, e.g. <post id>.jpg
+  slug          text,          -- the post's readable address, /p/<slug>
   updated_at    timestamptz not null default now()
 );
 
 alter table post_previews enable row level security;
+create unique index post_previews_slug_key on post_previews (slug) where slug is not null;
 create policy "public read" on post_previews for select to anon, authenticated using (true);
 create policy "admin insert" on post_previews for insert to authenticated with check (is_admin());
 create policy "admin update" on post_previews for update to authenticated using (is_admin()) with check (is_admin());

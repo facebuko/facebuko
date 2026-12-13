@@ -189,12 +189,60 @@
    *  - with server.js, next to the data (data/og/);
    *  - with Supabase, in the "og" storage bucket plus a post_previews row (functions/p/[id].js reads it).
    * Failures never block the post: the preview is rebuilt whenever the admin opens Share. */
+  /* ---------- SEO title and slug ----------
+   * A post without a title of its own gets "<who> <what they did>: <first sentence>" (e.g. "Maria Santos posted an
+   * update: Coffee is life."), used for the page title, link previews and the address /p/<slug>. The slug ends with
+   * the first 8 characters of the post id, which keeps it unique and lets it stay put once created. */
+  const slugify = (s) => String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const actionText = (post) => {
+    const c = FB.media.clean(post);
+    if (!c) return 'posted an update';
+    const m = c.media;
+    const profile = (id) => ctx.profiles.get(id);
+    switch (c.kind) {
+      case 'photo': return 'added a new photo';
+      case 'gallery': return 'added ' + m.images.length + ' new photos';
+      case 'video': return 'shared a video';
+      case 'music': return 'shared a song';
+      case 'checkin': return 'checked in at ' + m.place;
+      case 'friend': return profile(m.friend_id) ? 'and ' + profile(m.friend_id).display_name + ' are now friends' : 'made a new friend';
+      case 'follow': return profile(m.follow_id) ? 'follows ' + profile(m.follow_id).display_name : 'follows someone';
+      case 'wrote': {
+        const to = m.to_type === 'group' ? ctx.groups.get(m.to_id) : profile(m.to_id);
+        return 'writes to ' + (to ? to.display_name || to.name : 'someone');
+      }
+      case 'carousel': return 'shared a carousel of ' + m.images.length + ' photos';
+      case 'feeling': return 'is feeling ' + FB.media.feelingInfo(m.feeling).label;
+      case 'breaking': return 'shared breaking news';
+      case 'milestone': return 'reached a milestone';
+      case 'quote': return 'shared a quote';
+      case 'join': return 'joined the ' + (ctx.groups.get(m.group_id) ? ctx.groups.get(m.group_id).name : '') + ' group';
+      case 'share': return 'shared a ' + m.what + ' from ' + m.source;
+      default: return 'posted an update';
+    }
+  };
+  const firstSentence = (post) => {
+    const m = post.media || {};
+    const text = FB.markup.plain(post.body, 400) || FB.markup.plain(m.text || m.headline || m.title || '', 400);
+    const s = (text.match(/^.+?[.!?](?=\s|$)/) || [text])[0].trim();
+    return s.length > 90 ? s.slice(0, 89).trimEnd() + '\u2026' : s;
+  };
+  const seoFields = (post) => {
+    const author = ctx.profiles.get(post.author_id);
+    const sentence = firstSentence(post);
+    const generated = (author ? author.display_name + ' ' : '') + actionText(post) + (sentence ? ': ' + sentence : '');
+    const seo_title = String(post.title || generated).slice(0, 160);
+    const slug = post.slug || (slugify(seo_title).slice(0, 60).replace(/-+$/, '') + '-' + post.id.slice(0, 8)).replace(/^-/, '');
+    return { seo_title, slug };
+  };
+
   const previewText = (post) => {
     const m = post.media || {};
     const name = post.author.display_name;
     return {
       author_handle: post.author.handle,
-      title: String(post.title || m.headline || name + ' on Facebuko').slice(0, 200),
+      slug: post.slug || null,
+      title: String(post.seo_title || post.title || m.headline || name + ' on Facebuko').slice(0, 200),
       description: FB.markup.plain(post.body, 200) || FB.markup.plain(m.text || m.headline || m.title || '', 200) || 'A post by ' + name + ' on Facebuko.'
     };
   };
@@ -214,16 +262,23 @@
   };
   api.publishCover = publishCover;
 
-  // Builds the preview of every published post (existing posts included).
+  // Builds the preview of every published post (existing posts included) and gives each post its SEO title and slug.
   api.publishAllCovers = async function (onProgress) {
     requireAdmin();
-    const posts = await hydrate(await db.listPosts({}));
-    let done = 0;
-    for (const p of posts) {
-      if (await publishCover(p)) done++;
-      if (onProgress) onProgress(done, posts.length);
+    const rows = await db.listPosts({});
+    const posts = [];
+    for (let p of rows) {
+      const seo = seoFields(p);
+      if (p.seo_title !== seo.seo_title || p.slug !== seo.slug) p = await db.savePost({ ...p, ...seo });
+      posts.push(p);
     }
-    return { done, total: posts.length };
+    const full = await hydrate(posts);
+    let done = 0;
+    for (const p of full) {
+      if (await publishCover(p)) done++;
+      if (onProgress) onProgress(done, full.length);
+    }
+    return { done, total: full.length };
   };
 
   api.createPost = async function ({ title, body, category_id, category_ids, tags, author_id, created_at, kind, media }) {
@@ -233,7 +288,7 @@
     FB.media.checkPost(kind, body);
     const clean = checkedMedia(kind, media, authorId);
     if (kind === 'join') await ensureMember(clean.group_id, authorId); // a joined post means they are a member
-    const post = await db.savePost({
+    const row = {
       author_id: authorId,
       title: title || null,
       body: String(body || '').trim(),
@@ -243,7 +298,10 @@
       media: clean,
       mentions: mentionIds(body),
       created_at: created_at || new Date().toISOString()
-    });
+    };
+    let post = await db.savePost(row);
+    // The slug needs the post id, so it is saved right after the first save.
+    post = await db.savePost({ ...row, id: post.id, ...seoFields({ ...row, id: post.id }) });
     await db.addActivity({ actor_id: post.author_id, verb: 'posted', target_type: 'post', target_id: post.id, post_id: post.id, created_at: post.created_at });
     await citeActivity(post);
     const full = (await hydrate([post]))[0];
@@ -352,7 +410,7 @@
     FB.media.checkPost(kind, post.body);
     const media = checkedMedia(kind, post.media, post.author_id);
     const prior = await db.getPost(post.id);
-    const saved = await db.savePost({
+    const row = {
       id: post.id,
       author_id: post.author_id,
       title: post.title || null,
@@ -363,7 +421,8 @@
       media,
       mentions: mentionIds(post.body),
       created_at: post.created_at
-    });
+    };
+    const saved = await db.savePost({ ...row, ...seoFields({ ...row, slug: prior && prior.slug }) });
     // Publishing a draft is when the post first shows up in the activity ticker.
     const wasDraft = !!(prior && prior.media && prior.media.draft);
     // Acting as a different profile moves the post's activity lines to that profile.

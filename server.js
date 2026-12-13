@@ -121,7 +121,7 @@ function sharePage(req, res, id) {
   let author = null;
   try {
     const db = JSON.parse(fs.readFileSync(path.join(DATA, FILES.db), 'utf8'));
-    post = UUID.test(id) && (db.posts || []).find((p) => p.id === id.toLowerCase());
+    post = (db.posts || []).find((p) => p.id === id.toLowerCase() || (p.slug && p.slug === id.toLowerCase()));
     if (post && post.media && post.media.draft) post = null;
     author = post && (db.profiles || []).find((p) => p.id === post.author_id);
   } catch (e) { /* no database yet */ }
@@ -129,10 +129,15 @@ function sharePage(req, res, id) {
     res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' });
     return res.end();
   }
+  // /p/<post id> and /p/<slug> are the same post; the slug address is the one to keep.
+  if (post.slug && id.toLowerCase() === post.id) {
+    res.writeHead(301, { Location: '/p/' + post.slug, 'Cache-Control': 'no-cache' });
+    return res.end();
+  }
   const m = post.media || {};
-  const title = post.title || m.headline || author.display_name + ' on Facebuko';
+  const title = post.seo_title || post.title || m.headline || author.display_name + ' on Facebuko';
   const text = plain(post.body, 200) || plain(m.text || m.headline || m.title || '', 200) || 'A post by ' + author.display_name + ' on Facebuko.';
-  const url = base + '/p/' + post.id;
+  const url = base + '/p/' + (post.slug || post.id);
   const image = fs.existsSync(path.join(OG, post.id + '.jpg')) ? base + '/og/' + post.id + '.jpg' : '';
   const target = '/#/profile/' + encodeURIComponent(author.handle) + '#' + post.id;
   const tags = [

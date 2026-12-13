@@ -21,7 +21,7 @@
     categories: { id: null, slug: null, name: null, created_at: now },
     groups: { id: null, slug: null, name: null, tagline: null, bio: null, location: null, avatar_class: 1, cover_class: 1, created_at: now },
     group_members: { id: (r) => FB.uuid(), group_id: null, profile_id: null, created_at: now },
-    posts: { id: null, author_id: null, category_id: null, category_ids: (r) => (r.category_id ? [r.category_id] : []), body: '', tags: () => [], kind: 'status', media: () => ({}), mentions: () => [], views: 0, shares: 0, visitor_likes: 0, created_at: now, updated_at: (r) => r.created_at || now() },
+    posts: { id: null, author_id: null, category_id: null, category_ids: (r) => (r.category_id ? [r.category_id] : []), title: null, seo_title: null, slug: null, body: '', tags: () => [], kind: 'status', media: () => ({}), mentions: () => [], views: 0, shares: 0, visitor_likes: 0, created_at: now, updated_at: (r) => r.created_at || now() },
     comments: { id: null, post_id: null, author_id: null, parent_id: null, body: '', gif_url: '', gif_alt: '', image_url: '', image_source: '', created_at: now },
     likes: { id: null, profile_id: null, target_type: null, target_id: null, created_at: now },
     activities: { id: null, actor_id: null, verb: null, target_type: null, target_id: null, post_id: null, source_url: null, created_at: now }
@@ -150,11 +150,11 @@
     }
 
     /* link previews: the cover goes to the public "og" bucket, what /p/<post id> needs goes to post_previews */
-    async savePreview({ post_id, author_handle, title, description }, blob) {
+    async savePreview({ post_id, author_handle, slug, title, description }, blob) {
       const image_path = post_id + '.jpg';
       const up = await this.sb.storage.from('og').upload(image_path, blob, { upsert: true, contentType: 'image/jpeg', cacheControl: '300' });
       if (up.error) throw new Error(up.error.message);
-      unwrap(await this.sb.from('post_previews').upsert({ post_id, author_handle, title, description, image_path, updated_at: new Date().toISOString() }, { onConflict: 'post_id' }));
+      unwrap(await this.sb.from('post_previews').upsert({ post_id, author_handle, slug, title, description, image_path, updated_at: new Date().toISOString() }, { onConflict: 'post_id' }));
     }
     async deletePreview(post_id) {
       await this.sb.storage.from('og').remove([post_id + '.jpg']);

@@ -13,7 +13,7 @@
   // opens the post. Otherwise (a file or another web server) there is no page to hold the preview, so the link opens
   // the author's timeline at the post.
   const hasPreviewPage = () => !!FB.remote || (FB.config.backend === 'supabase' && !!FB.config.previewPages);
-  ui.postShareUrl = (post) => (hasPreviewPage() ? location.origin + '/p/' + post.id : location.href.split('#')[0] + '#/profile/' + post.author.handle + '#' + post.id);
+  ui.postShareUrl = (post) => (hasPreviewPage() ? location.origin + '/p/' + (post.slug || post.id) : location.href.split('#')[0] + '#/profile/' + post.author.handle + '#' + post.id);
 
   // Clipboard API where it exists, otherwise select the text and use the old copy command.
   async function copyText(text, field) {
