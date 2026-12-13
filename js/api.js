@@ -166,6 +166,16 @@
   api.postDates = async (profileId) => (await db.listPosts({ wallOf: profileId })).map((p) => p.created_at);
 
   api.categoryCounts = () => db.categoryCounts();
+  // For each category, the author of its newest post (shown as the category's picture on the phone pages).
+  api.categoryAuthors = async () => {
+    const out = new Map();
+    for (const p of await db.listPosts({ limit: 300 })) {
+      const author = ctx.profiles.get(p.author_id);
+      if (!author) continue;
+      for (const id of p.category_ids && p.category_ids.length ? p.category_ids : [p.category_id]) if (id && !out.has(id)) out.set(id, author);
+    }
+    return out;
+  };
   api.trendingTags = (n) => db.trendingTags(n);
   api.profileStats = (id) => db.profileStats(id);
 

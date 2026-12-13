@@ -12,6 +12,7 @@
     [/^\/category\/([^/]+)$/, (a) => FB.views.category(a)],
     [/^\/group\/([^/]+)$/, (a) => FB.views.group(a)],
     [/^\/tag\/(.+)$/, (a) => FB.views.tag(a)],
+    [/^\/(groups|categories|activity|tags|pages|people)$/, (a) => FB.views.browse(a)],
     [/^\/post\/([^/]+)$/, (a) => FB.views.post(a)],
     [/^\/search\/(.*)$/, (a) => FB.views.search(a)],
     [/^\/login$/, () => FB.views.login()],
@@ -46,8 +47,12 @@
   // Profiles use the full-width Timeline layout, so the side columns are hidden there.
   const isProfileRoute = () => /^\/profile\//.test(currentPath());
 
+  // On a phone the sidebars are hidden (the top bar links to their pages), so they are not loaded there.
+  const phone = window.matchMedia('(max-width: 620px)');
+  phone.addEventListener('change', () => { if (!phone.matches) app.refreshSide(); });
+
   async function renderSide() {
-    if (isProfileRoute()) return;
+    if (isProfileRoute() || phone.matches) return;
     const t = token;
     const [left, right] = await Promise.all([FB.sidebar.left(currentPath()), FB.sidebar.right()]);
     if (t !== token) return;
@@ -145,6 +150,26 @@
       const q = $('#search-input').value.trim();
       location.hash = q ? '#/search/' + encodeURIComponent(q) : '#/';
     });
+
+    // Top-bar dropdowns: open on hover (mouse) or on click/tap; close on a choice, Escape or a click elsewhere.
+    const menus = [...document.querySelectorAll('.nav-menu')];
+    const closeMenus = (except) => menus.forEach((m) => {
+      if (m === except) return;
+      m.classList.remove('open');
+      m.querySelector('button').setAttribute('aria-expanded', 'false');
+    });
+    menus.forEach((m) => {
+      const btn = m.querySelector('button');
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeMenus(m);
+        const open = m.classList.toggle('open');
+        btn.setAttribute('aria-expanded', String(open));
+      });
+      m.querySelectorAll('.nav-sub a').forEach((a) => a.addEventListener('click', () => closeMenus()));
+    });
+    document.addEventListener('click', () => closeMenus());
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(); });
 
     window.addEventListener('hashchange', () => {
       const m = /^\/search\/(.*)$/.exec(currentPath());

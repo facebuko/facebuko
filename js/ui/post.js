@@ -8,6 +8,14 @@
 
   const sideRefresh = () => FB.app && FB.app.refreshSide && FB.app.refreshSide();
 
+  // The like count of a comment or reply; hovering (or focusing) it lists who liked.
+  const likersTip = (ids) => {
+    const names = ids.map((id) => (api.ctx.profiles.get(id) || {}).display_name).filter(Boolean);
+    return h('span', { class: 'like-count', tabindex: '0', 'aria-label': FB.plural(ids.length, 'like') + (names.length ? ': ' + names.join(', ') : '') },
+      h('span', { class: 'icon-like', 'aria-hidden': 'true' }), ids.length,
+      names.length ? h('span', { class: 'likers', role: 'tooltip' }, h('strong', null, 'Liked by'), names.map((n) => h('span', null, n))) : null);
+  };
+
   // 1,234 -> 1.2K; zero is shown as nothing.
   const fmtCount = (n) => {
     if (!n) return '';
@@ -403,7 +411,7 @@
           h('p', { class: 'comment-meta' },
             ui.timeEl(c.created_at),
             canAct ? [' \u00b7 ', likeC, ' \u00b7 ', replyBtn, editC ? [' \u00b7 ', editC] : null, delC ? [' \u00b7 ', delC] : null] : null,
-            c.likes.length ? [' \u00b7 ', h('span', { class: 'like-count', title: c.likes.map((id) => (api.ctx.profiles.get(id) || {}).display_name).filter(Boolean).join(', ') }, h('span', { class: 'icon-like', 'aria-hidden': 'true' }), c.likes.length)] : null)
+            c.likes.length ? [' \u00b7 ', likersTip(c.likes)] : null)
         )
       );
       if (!isReply) {

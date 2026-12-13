@@ -29,6 +29,14 @@
 .activity { display: flex; gap: 6px; }
 .activity-text { min-width: 0; overflow-wrap: anywhere; }
 
+/* phone pages (Groups, Categories, Pages, People): a square box, then the name and a line of detail */
+.browse-list > li { border-bottom: 1px solid var(--line-soft); }
+.browse-row a { display: flex; align-items: center; gap: 10px; padding: 8px 2px; color: var(--text); }
+.browse-row a:hover { background: var(--bg-tint); text-decoration: none; }
+.browse-text { display: flex; flex-direction: column; min-width: 0; }
+.browse-text .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browse-activity .activity { gap: 10px; }
+
 /* ---------- avatars (initials on a flat color) ---------- */
 .avatar {
   flex: none; display: flex; align-items: center; justify-content: center;
@@ -72,9 +80,9 @@
 .icon-share { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23777' d='M14 9V4l8 8-8 8v-5c-6 0-10 2-12 6 1-7 5-12 12-13z'/%3E%3C/svg%3E"); }
 
 /* views, likes and shares under a post; the number is empty (just space) when it is zero */
-.post-stats { display: flex; gap: 14px; padding: 3px 0 4px; border-bottom: 1px solid var(--line); margin-bottom: 4px; font-size: 11px; color: var(--gray-dark); }
+.post-stats { display: flex; gap: 8px; padding: 3px 0 4px; border-bottom: 1px solid var(--line); margin-bottom: 4px; font-size: 11px; color: var(--gray-dark); }
 .stat { display: inline-flex; align-items: center; }
-.stat-n { display: inline-block; min-width: 2.2em; }
+.stat-n { display: inline-block; }
 .stat-btn { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .stat-btn:hover .stat-n, .stat-btn.on .stat-n { color: var(--blue); }
 .stat-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
@@ -130,7 +138,13 @@
 .comment-meta { color: var(--gray); font-size: 11px; margin-top: 1px; }
 .replies { flex: 0 0 100%; padding-left: 36px; margin-top: 2px; }
 .comment-reply { padding-top: 4px; }
-.like-count { color: var(--gray-dark); }
+.like-count { color: var(--gray-dark); position: relative; cursor: default; }
+.likers {
+  display: none; position: absolute; left: 0; bottom: 100%; z-index: 5; min-width: 110px; max-width: 220px; margin-bottom: 4px; padding: 5px 8px;
+  background: #fff; border: 1px solid var(--line); box-shadow: 0 2px 6px rgba(0, 0, 0, .25); color: var(--text, #333); font-size: 11px; text-align: left; white-space: nowrap;
+}
+.likers strong, .likers span { display: block; }
+.like-count:hover .likers, .like-count:focus .likers { display: block; }
 
 .comment-form { display: flex; gap: 6px; padding: 4px 0; }
 .comment-input { flex: 1; min-width: 0; }

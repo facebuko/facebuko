@@ -27,9 +27,25 @@
 }
 .search-btn:hover { background: #4b659c; }
 
-.topnav { display: flex; gap: 2px; }
+.topnav { display: flex; gap: 2px; align-items: center; }
 .topnav a { color: #fff; font-weight: bold; padding: 5px 8px; }
 .topnav a:hover { background: #4b67a1; text-decoration: none; }
+.nav-icon {
+  display: flex; align-items: center; justify-content: center; width: 34px; height: 30px; padding: 0;
+  color: #fff; background: none; border: 0; cursor: pointer;
+}
+.topnav a.nav-icon { padding: 0; }
+.nav-icon:hover, .nav-menu.open > .nav-icon { background: #4b67a1; }
+.nav-icon svg { width: 20px; height: 20px; }
+.nav-menu { position: relative; }
+.nav-sub {
+  display: none; position: absolute; top: 100%; left: 0; z-index: 20; min-width: 130px;
+  background: #fff; border: 1px solid var(--line); box-shadow: 0 2px 6px rgba(0, 0, 0, .3);
+}
+.nav-menu.open > .nav-sub { display: block; }
+@media (hover: hover) { .nav-menu:hover > .nav-sub { display: block; } }
+.topnav .nav-sub a { display: block; padding: 8px 12px; color: var(--text); font-weight: normal; }
+.topnav .nav-sub a:hover { background: var(--bg-tint); }
 
 .actor { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 11px; }
 .actor label { color: #d8dfea; }
@@ -82,13 +98,11 @@ body.route-profile .col-right { display: none; }
   }
 }
 
-/* ---------- phone: feed first, everything stacked ---------- */
+/* ---------- phone: the feed only; the sidebars become pages linked from the top bar ---------- */
 @media (max-width: 620px) {
   body { font-size: 13px; }
   #page { grid-template-columns: 1fr; gap: 12px; padding-top: 10px; }
-  .col-main { order: 1; }
-  .col-left { order: 2; }
-  .col-right { order: 3; grid-template-columns: 1fr; }
+  .col-left, .col-right { display: none; }
 
   .masthead-inner { gap: 4px 8px; }
   .search { order: 3; flex: 1 1 100%; }
