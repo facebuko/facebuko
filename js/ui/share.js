@@ -98,38 +98,26 @@
     }, () => { /* no cover: the link still works */ });
 
     /* ---- Stories: a 1080 x 1920 image of the post with every comment. It is prepared as soon as the dialog opens, so
-     * tapping a Story button opens the phone's share sheet (Instagram / Facebook / Save Image) at once; elsewhere the
-     * image is put on the clipboard and the app's site is opened ---- */
+     * tapping a Story button opens the phone's share sheet at once and the person chooses where it goes; without a
+     * share sheet the image is saved as a file ---- */
     const storyReady = ui.shareImages.story(post).then((blob) => ({ blob, file: new File([blob], fileBase + '-story.png', { type: 'image/png' }) }));
     storyReady.catch(() => { /* reported when a Story button is used */ });
 
-    async function copyImage(blob) {
-      try {
-        if (navigator.clipboard && window.ClipboardItem && window.isSecureContext) {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          return true;
-        }
-      } catch (e) { /* not allowed: the file is downloaded instead */ }
-      return false;
-    }
-
-    // app: { name, webUrl (opened when there is no share sheet) }
-    async function shareStory(btn, app) {
+    // help: what to do next with the saved file (shown when there is no share sheet)
+    async function shareStory(btn, where, help) {
       btn.disabled = true;
       try {
         const { blob, file } = await storyReady;
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           try {
             await navigator.share({ files: [file], title: post.author.display_name + ' on Facebuko' });
-            return say('Choose ' + app.name + ' in the share sheet.');
+            return say('Choose ' + where + ' in the share sheet.');
           } catch (e) {
             if (e && e.name === 'AbortError') return say('');
           }
         }
-        const copied = await copyImage(blob);
-        if (!copied) download(blob, file.name);
-        open(app.webUrl);
-        say(copied ? 'The story image is on your clipboard. Create a story in ' + app.name + ' and paste it.' : 'Saved ' + file.name + '. Create a story in ' + app.name + ' and pick the image.');
+        download(blob, file.name);
+        say('Saved ' + file.name + ' (1080 \u00d7 1920). ', help);
       } catch (err) {
         say(err.message || 'The story image could not be created.');
       } finally {
@@ -151,10 +139,11 @@
       });
     }
 
+    const fbStories = h('a', { href: 'https://www.facebook.com/stories/create', target: '_blank', rel: 'noopener noreferrer' }, 'Open Facebook Stories');
     const targets = [
       { label: 'Facebook Post', mark: 'f', cls: 'fb', run: () => { open('https://www.facebook.com/sharer/sharer.php?u=' + q(url)); if (!attached) say('Facebook cannot read a preview from this link; use the cover image below.'); } },
-      { label: 'Facebook Story', mark: 'f', cls: 'fb', run: (b) => shareStory(b, { name: 'Facebook', webUrl: 'https://www.facebook.com/stories/create' }) },
-      { label: 'Instagram Story', mark: 'ig', cls: 'ig', run: (b) => shareStory(b, { name: 'Instagram', webUrl: 'https://www.instagram.com/' }) },
+      { label: 'Facebook Story', mark: 'f', cls: 'fb', run: (b) => shareStory(b, 'Facebook (Story)', ['Open Facebook \u2192 Create story and pick the image. ', fbStories]) },
+      { label: 'Instagram Story', mark: 'ig', cls: 'ig', run: (b) => shareStory(b, 'Instagram (Story)', 'Open Instagram \u2192 + \u2192 Story and pick the image.') },
       { label: 'Messenger', mark: 'm', cls: 'ms', run: messenger },
       { label: 'Threads', mark: '@', cls: 'th', run: () => { open('https://www.threads.net/intent/post?text=' + q(text) + '&url=' + q(url)); if (!attached) say('Attach the cover image to your Threads post.'); } },
       { label: 'X', mark: 'X', cls: 'x', run: () => { open('https://twitter.com/intent/tweet?text=' + q(text) + '&url=' + q(url)); if (!attached) say('Attach the cover image to your post on X.'); } }
