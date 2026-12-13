@@ -131,7 +131,9 @@ Setup on **Cloudflare** (GitHub Pages cannot run the Worker):
 1. Deploy the repo as in "Host the site → A". The Supabase URL and the public anon key are already in `wrangler.jsonc` (`vars`); never put the `service_role` key there. Optional: add `"PUBLIC_URL": "https://your.domain"` to `vars` if you use a custom domain.
 2. `.assetsignore` keeps private files (`data/`, `db/`, `supabase/`, `server.js`, `*.md`...) from being published; only `index.html`, `css/` and `js/` are served.
 3. In `js/config.js` set `previewPages: true`, commit and push.
-4. Check: open `https://your-site/p/<a post id>` (view source shows `og:title`, `og:image`), then test with Facebook's Sharing Debugger / X Card validator. Crawlers cache previews, so use "Scrape again" after edits.
+4. Check: open `https://your-site/p/<a post slug>` (view source shows `og:title`, `og:image`, the post text and JSON-LD), then test with Facebook's Sharing Debugger / X Card validator. Crawlers cache previews, so use "Scrape again" after edits.
+
+**Search and AI crawlers:** `/p/<slug>` is a complete HTML page (heading, author, date, full text, cover with alt text, tags, canonical URL, `schema.org` `SocialMediaPosting` JSON-LD). Crawlers are not redirected; people are sent on to the app. The Worker also serves `/robots.txt` (allows search engines and AI crawlers such as GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot) and `/sitemap.xml` (home page plus every post). Submit `https://your.domain/sitemap.xml` in Google Search Console and Bing Webmaster Tools. If you change the domain, update the canonical URL in `index.html`.
 
 Without Cloudflare (`previewPages: false`) the Share link opens the post but shows no rich card, and the dialog offers the cover image to attach by hand.
 

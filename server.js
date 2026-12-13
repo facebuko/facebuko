@@ -147,9 +147,11 @@ function sharePage(req, res, id) {
     ['name', 'twitter:card', image ? 'summary_large_image' : 'summary'], ['name', 'twitter:title', title], ['name', 'twitter:description', text],
     ...(image ? [['name', 'twitter:image', image]] : []), ['name', 'description', text]
   ].map(([k, n, v]) => '<meta ' + k + '="' + n + '" content="' + esc(v) + '">').join('\n');
-  const html = '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>' + esc(title) + '</title>\n' +
-    '<link rel="canonical" href="' + esc(url) + '">\n' + tags + '\n<meta http-equiv="refresh" content="0; url=' + esc(target) + '">\n' +
-    '</head><body><p><a href="' + esc(target) + '">Open this post on Facebuko</a></p></body></html>';
+  const html = '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>' + esc(title) + ' | Facebuko</title>\n' +
+    '<link rel="canonical" href="' + esc(url) + '">\n' + tags + '\n<meta name="robots" content="index,follow,max-image-preview:large">\n' +
+    '<script type="application/ld+json">' + JSON.stringify({ '@context': 'https://schema.org', '@type': 'SocialMediaPosting', url, headline: title, description: text, ...(image ? { image } : {}), inLanguage: 'en', author: { '@type': 'Person', name: author.display_name }, datePublished: post.created_at, ...(post.tags && post.tags.length ? { keywords: post.tags.join(', ') } : {}), articleBody: plain(post.body, 100000) }).replace(/</g, '\\u003c') + '</script>\n' +
+    '<meta http-equiv="refresh" content="0; url=' + esc(target) + '">\n' +
+    '</head><body><main><article><h1>' + esc(title) + '</h1><p>By ' + esc(author.display_name) + '</p><p>' + esc(plain(post.body, 100000) || text) + '</p><p><a href="' + esc(target) + '">Open this post on Facebuko</a></p></article></main></body></html>';
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Security-Policy': "default-src 'none'; img-src 'self'", 'X-Content-Type-Options': 'nosniff' });
   res.end(req.method === 'HEAD' ? '' : html);
 }
@@ -186,6 +188,14 @@ const server = http.createServer(async (req, res) => {
     if (pathname.startsWith('/api/')) return await api(req, res, pathname.slice(5));
     const share = pathname.match(/^\/p\/([^/]+)$/);
     if (share && (req.method === 'GET' || req.method === 'HEAD')) return sharePage(req, res, share[1]);
+    if ((pathname === '/robots.txt' || pathname === '/sitemap.xml') && (req.method === 'GET' || req.method === 'HEAD')) {
+      const base = (process.env.PUBLIC_URL || 'http://' + req.headers.host).replace(/\/+$/, '');
+      if (pathname === '/robots.txt') return send(res, 200, 'User-agent: *\nAllow: /\n\nSitemap: ' + base + '/sitemap.xml\n', 'text/plain; charset=utf-8');
+      let posts = [];
+      try { posts = (JSON.parse(fs.readFileSync(path.join(DATA, FILES.db), 'utf8')).posts || []).filter((p) => !(p.media && p.media.draft)); } catch (e) { /* no database yet */ }
+      return send(res, 200, '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n<url><loc>' + esc(base) + '/</loc></url>\n' +
+        posts.map((p) => '<url><loc>' + esc(base + '/p/' + (p.slug || p.id)) + '</loc><lastmod>' + esc(String(p.updated_at || p.created_at).slice(0, 10)) + '</lastmod></url>').join('\n') + '\n</urlset>\n', 'application/xml; charset=utf-8');
+    }
     const og = pathname.match(/^\/og\/([0-9a-f-]{36})\.jpg$/i);
     if (og && (req.method === 'GET' || req.method === 'HEAD')) {
       const file = path.join(OG, og[1].toLowerCase() + '.jpg');
