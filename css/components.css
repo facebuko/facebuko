@@ -64,6 +64,21 @@
   background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%233b5998' d='M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z'/%3E%3C/svg%3E");
 }
 
+.icon-view, .icon-share {
+  display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin-right: 4px;
+  background: no-repeat center / contain;
+}
+.icon-view { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23777' d='M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'/%3E%3C/svg%3E"); }
+.icon-share { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23777' d='M14 9V4l8 8-8 8v-5c-6 0-10 2-12 6 1-7 5-12 12-13z'/%3E%3C/svg%3E"); }
+
+/* views, likes and shares under a post; the number is empty (just space) when it is zero */
+.post-stats { display: flex; gap: 14px; padding: 3px 0 4px; border-bottom: 1px solid var(--line); margin-bottom: 4px; font-size: 11px; color: var(--gray-dark); }
+.stat { display: inline-flex; align-items: center; }
+.stat-n { display: inline-block; min-width: 2.2em; }
+.stat-btn { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.stat-btn:hover .stat-n, .stat-btn.on .stat-n { color: var(--blue); }
+.stat-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
 /* ---------- view headers ---------- */
 .view-header { border-bottom: 1px solid var(--line); margin-bottom: 10px; padding-bottom: 6px; }
 .view-title { font: bold 16px/1.3 var(--font); color: var(--text); }

@@ -8,6 +8,35 @@
 
   const sideRefresh = () => FB.app && FB.app.refreshSide && FB.app.refreshSide();
 
+  // 1,234 -> 1.2K; zero is shown as nothing.
+  const fmtCount = (n) => {
+    if (!n) return '';
+    if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+    if (n >= 1e4) return Math.round(n / 1e3) + 'K';
+    if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
+    return String(n);
+  };
+
+  // A post counts as viewed after it has been on screen for a second.
+  const dwell = new WeakMap();
+  const viewObserver = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const timer = dwell.get(e.target);
+      if (e.isIntersecting) {
+        if (!timer) {
+          dwell.set(e.target, setTimeout(() => {
+            dwell.delete(e.target);
+            viewObserver.unobserve(e.target);
+            e.target.dispatchEvent(new CustomEvent('fb:view'));
+          }, 1000));
+        }
+      } else if (timer) {
+        clearTimeout(timer);
+        dwell.delete(e.target);
+      }
+    }
+  }) : null;
+
   async function guarded(button, fn) {
     if (button) button.disabled = true;
     try {
@@ -246,7 +275,7 @@
   /* ---------- post card ---------- */
   function postCard(post, opts = {}) {
     const me = api.ctx.me;
-    const state = opts.state || { expanded: !!opts.expandAll };
+    const state = opts.state || { expanded: true };
     const card = h('article', { class: 'post', id: 'post-' + post.id });
     const notify = opts.onChange || sideRefresh;
 
@@ -275,7 +304,31 @@
     });
 
     const shareBtn = h('button', { type: 'button', class: 'linkbtn', title: 'Get a link to this post' }, 'Share');
-    shareBtn.addEventListener('click', () => ui.sharePost(post));
+    shareBtn.addEventListener('click', () => ui.sharePost(post, { onShared: (s) => paint(s) }));
+
+    /* views, likes and shares (visitors need no account); a zero shows as blank space */
+    const viewN = h('span', { class: 'stat-n' });
+    const likeN = h('span', { class: 'stat-n' });
+    const shareN = h('span', { class: 'stat-n' });
+    const viewStat = h('span', { class: 'stat' }, h('span', { class: 'icon-view', 'aria-hidden': 'true' }), viewN);
+    const likeStat = h('button', { type: 'button', class: 'stat stat-btn' }, h('span', { class: 'icon-like', 'aria-hidden': 'true' }), likeN);
+    const shareStat = h('button', { type: 'button', class: 'stat stat-btn', title: 'Share this post' }, h('span', { class: 'icon-share', 'aria-hidden': 'true' }), shareN);
+    const paint = (s) => {
+      viewN.textContent = fmtCount(s.views);
+      likeN.textContent = fmtCount(s.likes);
+      shareN.textContent = fmtCount(s.shares);
+      const mineLiked = api.visitorLiked(post.id);
+      viewStat.title = FB.plural(s.views, 'view');
+      likeStat.title = (mineLiked ? 'Unlike this post' : 'Like this post') + (s.likes ? ' (' + FB.plural(s.likes, 'like') + ')' : '');
+      likeStat.setAttribute('aria-pressed', String(mineLiked));
+      likeStat.classList.toggle('on', mineLiked);
+    };
+    paint(api.stats(post));
+    likeStat.addEventListener('click', async () => { const s = await api.track(post, 'like'); if (s) paint(s); });
+    shareStat.addEventListener('click', () => ui.sharePost(post, { onShared: paint }));
+    card.addEventListener('fb:view', async () => { const s = await api.track(post, 'view'); if (s) paint(s); });
+    if (viewObserver) viewObserver.observe(card);
+    const statsRow = h('p', { class: 'post-stats' }, viewStat, likeStat, shareStat);
 
     const mine = post.author_id === me.id;
     const deleteBtn = mine ? h('button', { type: 'button', class: 'linkbtn' }, 'Delete') : null;
@@ -370,18 +423,18 @@
     // Tags already written as #hashtags in the body are linked inline; list only the rest.
     const inBody = FB.tags.extract(post.body);
     const extraTags = post.tags.filter((t) => !inBody.includes(t));
-    const commentsSection = likeLine || total || canAct ? h(
+    const commentsSection = h(
       'section',
       { class: 'comments', 'aria-label': 'Comments' },
       likeLine,
+      statsRow,
       total ? h('p', { class: 'comment-count' }, FB.plural(total, 'comment')) : null,
       moreBtn,
       visible.length ? h('ol', { class: 'comment-list' }, visible.map((c) => commentItem(c, false))) : null,
       canAct ? commentForm({ post, parentId: null, onDone: async () => { state.expanded = true; await refresh(); } }) : null
-    ) : null;
+    );
 
     card.append(
-      ui.avatar(post.author, 'md'),
       h(
         'div',
         { class: 'post-main' },

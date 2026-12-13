@@ -340,7 +340,21 @@
       });
     }
 
+    async trackPost(postId, visitor, kind) {
+      return this._write((d) => {
+        const p = d.posts.find((x) => x.id === postId);
+        if (!p) return null;
+        const bump = (field, n) => { p[field] = Math.max(0, (p[field] || 0) + n); };
+        if (kind === 'view') bump('views', 1);
+        else if (kind === 'share') bump('shares', 1);
+        else if (kind === 'like') bump('visitor_likes', 1);
+        else if (kind === 'unlike') bump('visitor_likes', -1);
+        return { views: p.views || 0, shares: p.shares || 0, visitor_likes: p.visitor_likes || 0 };
+      });
+    }
+
     async deletePost(id) {
+      return this._write((d) => this._dropPost(d, id));
       return this._write((d) => this._dropPost(d, id));
     }
 

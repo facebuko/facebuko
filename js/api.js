@@ -446,4 +446,58 @@
     else await db.removeActivity({ actor_id: ctx.me.id, verb: 'liked', target_id: id });
     return liked;
   };
+
+  /* ---- visitor views, likes and shares (no sign-in) ---- */
+  const store = {
+    get(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } },
+    set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* private mode: counted again next time */ } }
+  };
+  const visitorId = () => {
+    let id = store.get('fb.visitor');
+    if (!id) store.set('fb.visitor', (id = FB.uuid()));
+    return id;
+  };
+  const today = () => new Date().toISOString().slice(0, 10);
+  const inFlight = new Set();
+
+  // The counts shown under a post. Likes are the profiles' likes plus the visitors' likes.
+  api.stats = (post) => ({ views: post.views || 0, likes: post.likes.length + (post.visitor_likes || 0), shares: post.shares || 0 });
+  api.visitorLiked = (postId) => (store.get('fb.liked') || []).includes(postId);
+
+  // kind: 'view' | 'share' (once per visitor per post per day), or 'like' (toggles). Returns the new counts, or null when nothing changed.
+  api.track = async function (post, kind) {
+    if (!db.trackPost) return null;
+    const key = kind + ':' + post.id;
+    if (inFlight.has(key)) return null;
+    let send = kind;
+    if (kind === 'like') {
+      send = api.visitorLiked(post.id) ? 'unlike' : 'like';
+    } else {
+      const seen = store.get('fb.seen') || {};
+      if (seen[key] === today()) return null;
+    }
+    inFlight.add(key);
+    try {
+      const res = await db.trackPost(post.id, visitorId(), send);
+      if (!res) return null;
+      if (kind === 'like') {
+        const liked = (store.get('fb.liked') || []).filter((id) => id !== post.id);
+        if (send === 'like') liked.push(post.id);
+        store.set('fb.liked', liked);
+      } else {
+        const seen = store.get('fb.seen') || {};
+        for (const k of Object.keys(seen)) if (seen[k] !== today()) delete seen[k];
+        seen[key] = today();
+        store.set('fb.seen', seen);
+      }
+      post.views = res.views;
+      post.shares = res.shares;
+      post.visitor_likes = res.visitor_likes;
+      return api.stats(post);
+    } catch (e) {
+      return null; // counting must never get in the way of reading
+    } finally {
+      inFlight.delete(key);
+    }
+  };
 })();
