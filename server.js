@@ -110,6 +110,13 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 // Post text is Facebuko markup; the preview only needs it as plain words.
 const plain = (s, max) => {
   const t = String(s || '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~>]/g, '').replace(/\s+/g, ' ').trim();
+  if (max <= 160 && t.length > max) {
+    // Description: end at a sentence or a whole word.
+    const head = t.slice(0, max);
+    const sentence = Math.max(head.lastIndexOf('. '), head.lastIndexOf('! '), head.lastIndexOf('? '));
+    if (sentence >= 80) return head.slice(0, sentence + 1);
+    return head.slice(0, head.lastIndexOf(' ')).replace(/[\s,;:\-\u2013\u2014]+$/, '') + '\u2026';
+  }
   return t.length > max ? t.slice(0, max - 1).trimEnd() + '\u2026' : t;
 };
 
@@ -122,6 +129,9 @@ function sharePage(req, res, id) {
   try {
     const db = JSON.parse(fs.readFileSync(path.join(DATA, FILES.db), 'utf8'));
     post = (db.posts || []).find((p) => p.id === id.toLowerCase() || (p.slug && p.slug === id.toLowerCase()));
+    // A slug from before the post was edited ends with the first 8 characters of its id.
+    const old = !post && id.toLowerCase().match(/-([0-9a-f]{8})$/);
+    if (old) post = (db.posts || []).find((p) => p.id.startsWith(old[1]));
     if (post && post.media && post.media.draft) post = null;
     author = post && (db.profiles || []).find((p) => p.id === post.author_id);
   } catch (e) { /* no database yet */ }
@@ -130,13 +140,13 @@ function sharePage(req, res, id) {
     return res.end();
   }
   // /p/<post id> and /p/<slug> are the same post; the slug address is the one to keep.
-  if (post.slug && id.toLowerCase() === post.id) {
+  if (post.slug && id.toLowerCase() !== post.slug) {
     res.writeHead(301, { Location: '/p/' + post.slug, 'Cache-Control': 'no-cache' });
     return res.end();
   }
   const m = post.media || {};
   const title = post.seo_title || post.title || m.headline || author.display_name + ' on Facebuko';
-  const text = plain(post.body, 200) || plain(m.text || m.headline || m.title || '', 200) || 'A post by ' + author.display_name + ' on Facebuko.';
+  const text = plain(post.body, 160) || plain(m.text || m.headline || m.title || '', 160) || 'A post by ' + author.display_name + ' on Facebuko.';
   const url = base + '/p/' + (post.slug || post.id);
   const image = fs.existsSync(path.join(OG, post.id + '.jpg')) ? base + '/og/' + post.id + '.jpg' : '';
   const target = '/#/profile/' + encodeURIComponent(author.handle) + '#' + post.id;

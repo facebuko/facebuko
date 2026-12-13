@@ -443,6 +443,7 @@
     );
 
     card.append(
+      ui.avatar(post.author, 'md'),
       h(
         'div',
         { class: 'post-main' },

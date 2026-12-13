@@ -30,14 +30,18 @@ async function sharePage(request, env, rawId) {
   const api = env.SUPABASE_URL.replace(/\/+$/, '');
 
   let row = null;
+  const cols = 'post_previews?select=post_id,slug,author_handle,title,description,image_path,updated_at&';
   try {
-    row = (await rest(env, 'post_previews?select=post_id,slug,author_handle,title,description,image_path,updated_at&' + (isId ? 'post_id' : 'slug') + '=eq.' + key))[0] || null;
+    row = (await rest(env, cols + (isId ? 'post_id' : 'slug') + '=eq.' + key))[0] || null;
+    // A slug from before the post was edited ends with the first 8 characters of its id; find the post by that.
+    const old = !row && !isId && key.match(/-([0-9a-f]{8})$/);
+    if (old) row = (await rest(env, cols + 'post_id=gte.' + old[1] + '-0000-0000-0000-000000000000&post_id=lte.' + old[1] + '-ffff-ffff-ffff-ffffffffffff&limit=1'))[0] || null;
   } catch (e) { /* treated as "no preview" */ }
   if (!row) return home();
 
   const base = baseUrl(request, env);
-  // /p/<post id> and /p/<slug> are the same post; the slug address is the one to keep.
-  if (isId && row.slug) return new Response(null, { status: 301, headers: { Location: base + '/p/' + row.slug, 'Cache-Control': 'public, max-age=300' } });
+  // /p/<post id> and old slugs lead to the current slug, the address to keep.
+  if (row.slug && row.slug !== key) return new Response(null, { status: 301, headers: { Location: base + '/p/' + row.slug, 'Cache-Control': 'public, max-age=300' } });
   const id = row.post_id;
   const url = base + '/p/' + (row.slug || id);
 

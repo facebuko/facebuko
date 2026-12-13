@@ -229,10 +229,10 @@
 .tl-col { flex: 1 1 0; min-width: 0; display: flow-root; }
 
 .tl .post, .tl .post:first-child {
-  display: block; position: relative; padding: 10px 12px;
+  display: flex; gap: 10px; position: relative; padding: 10px 12px;
   background: #fff; border: 1px solid #ccc; border-bottom-color: #bbb; margin-bottom: 14px;
 }
-.tl .post > .avatar { display: none; }
+.tl .post > .avatar { flex: none; }
 .tl .post::before, .tl .post::after { content: ""; position: absolute; }
 .tl .post::before { top: 13px; border-style: solid; }
 .tl .post::after { top: 14px; width: 11px; height: 11px; box-sizing: border-box; border-radius: 50%; background: #fff; border: 2px solid var(--blue-light); }

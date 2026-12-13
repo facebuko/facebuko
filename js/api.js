@@ -236,6 +236,16 @@
     return { seo_title, slug };
   };
 
+  // Meta description: about 160 characters, ending at a sentence or a whole word (search engines show roughly that much).
+  const describe = (text) => {
+    const s = FB.markup.plain(text, 0);
+    if (s.length <= 160) return s;
+    const head = s.slice(0, 160);
+    const sentence = Math.max(head.lastIndexOf('. '), head.lastIndexOf('! '), head.lastIndexOf('? '));
+    if (sentence >= 80) return head.slice(0, sentence + 1);
+    return head.slice(0, head.lastIndexOf(' ')).replace(/[\s,;:\-\u2013\u2014]+$/, '') + '\u2026';
+  };
+
   const previewText = (post) => {
     const m = post.media || {};
     const name = post.author.display_name;
@@ -243,7 +253,7 @@
       author_handle: post.author.handle,
       slug: post.slug || null,
       title: String(post.seo_title || post.title || m.headline || name + ' on Facebuko').slice(0, 200),
-      description: FB.markup.plain(post.body, 200) || FB.markup.plain(m.text || m.headline || m.title || '', 200) || 'A post by ' + name + ' on Facebuko.'
+      description: describe(post.body) || describe(m.text || m.headline || m.title || '') || 'A post by ' + name + ' on Facebuko.'
     };
   };
   const hasPreviewStore = () => !!(FB.remote || (db.savePreview && FB.auth.isAdmin()));
@@ -422,7 +432,8 @@
       mentions: mentionIds(post.body),
       created_at: post.created_at
     };
-    const saved = await db.savePost({ ...row, ...seoFields({ ...row, slug: prior && prior.slug }) });
+    // The slug follows the title, so an edited post gets a new address (old ones redirect, see worker/index.js).
+    const saved = await db.savePost({ ...row, ...seoFields({ ...row, slug: null }) });
     // Publishing a draft is when the post first shows up in the activity ticker.
     const wasDraft = !!(prior && prior.media && prior.media.draft);
     // Acting as a different profile moves the post's activity lines to that profile.
