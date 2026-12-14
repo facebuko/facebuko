@@ -362,8 +362,9 @@
 .share-more { margin: 0; padding: 0 14px 12px; }
 .share-dialog { max-height: calc(100vh - 24px); overflow-y: auto; }
 .share-sub { margin: 10px 14px 4px; font-weight: bold; color: var(--gray-dark); }
-.share-targets { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; padding: 0 14px; margin: 0; }
-.share-target { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px; font: inherit; color: var(--text); background: #f6f7f9; border: 1px solid var(--line); cursor: pointer; text-align: left; }
+.share-targets { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; padding: 0 14px; margin: 0; list-style: none; align-items: stretch; }
+.share-targets > li { display: flex; }
+.share-target { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 8px; font: inherit; color: var(--text); background: #f6f7f9; border: 1px solid var(--line); cursor: pointer; text-align: left; }
 .share-target:hover { background: var(--bg-tint); }
 .share-target:disabled { opacity: .55; cursor: default; }
 .share-mark { flex: none; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; font: bold 13px/1 var(--font); }
