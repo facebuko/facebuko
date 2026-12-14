@@ -2,6 +2,7 @@
  *   ui.shareImages.story(post) -> Blob   a 1080x1920 (9:16) PNG for Facebook and Instagram Stories
  *   ui.shareImages.cover(post) -> { blob, url }   a 1200x630 link-preview cover that follows the author's cover photo
  *   ui.shareImages.profileStory(profile, stats) / profileCover(profile): the same two images for a profile page
+ *   ui.shareImages.groupStory(group, memberCount) / groupCover(group): and for a group page
  * Story rules (Meta): 9:16 at 1080x1920, and the top and bottom 14% (about 250 px) are left free of text because
  * the app draws its own controls there. The whole comment thread is drawn; type shrinks to fit, and only when it
  * cannot fit at the smallest size are the last comments replaced by a "+N more comments" line. */
@@ -337,13 +338,17 @@
   }
 
   const monthYear = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  // Groups are drawn with the profile images: asProfile() gives a group the fields they read.
+  const kindLabel = (p) => (p.kind === 'group' ? 'Group' : FB.KINDS[p.kind]);
+  const asProfile = (g) => ({ display_name: g.name, handle: g.slug, tagline: g.tagline, bio: g.bio, location: g.location, avatar_class: g.avatar_class, cover_class: g.cover_class, created_at: g.created_at, kind: 'group' });
   const profileFacts = (profile) => [
-    FB.KINDS[profile.kind],
-    profile.location ? 'Lives in ' + profile.location : '',
+    kindLabel(profile),
+    profile.location ? (profile.kind === 'group' ? 'Based in ' : 'Lives in ') + profile.location : '',
     profile.website ? profile.website.replace(/^https?:\/\//, '').replace(/\/$/, '') : '',
-    profile.created_at ? 'Joined ' + monthYear(profile.created_at) : ''
+    profile.created_at ? (profile.kind === 'group' ? 'Created ' : 'Joined ') + monthYear(profile.created_at) : ''
   ].filter(Boolean);
-  const profileText = (profile) => profile.tagline || FB.markup.plain(profile.bio || '', 200) || FB.KINDS[profile.kind] + ' on Facebuko';
+  const profileText = (profile) => profile.tagline || FB.markup.plain(profile.bio || '', 200) || kindLabel(profile) + ' on Facebuko';
+  const handleLine = (profile) => (profile.kind === 'group' ? 'Group' : '@' + profile.handle);
 
   /* ---------------- profile link cover: 1200 x 630 ---------------- */
   async function profileCover(profile) {
@@ -377,7 +382,7 @@
     ctx.font = 'bold 56px ' + FONT;
     ctx.fillText(profile.display_name, 246, 332);
     ctx.font = '30px ' + FONT;
-    ctx.fillText('@' + profile.handle + ' \u00b7 ' + FB.KINDS[profile.kind], 246, 376);
+    ctx.fillText(profile.kind === 'group' ? 'Group' : '@' + profile.handle + ' \u00b7 ' + FB.KINDS[profile.kind], 246, 376);
     para(ctx, profileText(profile), 34, 'normal', '#fff', W - 120, 2).draw(ctx, 60, 440);
     ctx.restore();
     const blob = await toBlob(canvas, 'image/jpeg', 0.88);
@@ -386,7 +391,7 @@
 
   /* ---------------- profile Story: 1080 x 1920 ----------------
    * The profile card (name, tagline, bio, facts and the stat tiles) on the profile's cover, inside the safe zone. */
-  async function profileStory(profile, stats) {
+  async function profileStory(profile, stats, opts) {
     const [coverImg, avatarImg] = await Promise.all([load(ui.coverOf(profile)), load(ui.photoOf(profile))]);
     const canvas = document.createElement('canvas');
     canvas.width = STORY.w;
@@ -397,7 +402,7 @@
     const CARD_W = STORY.w - CARD_X * 2;
     const PAD = 36;
     const INNER = CARD_W - PAD * 2;
-    const tiles = (ui.profileTiles || []).map((t) => ({ n: stats ? stats[t[0]] || 0 : 0, label: ui.tileLabel(t, stats || {}) }));
+    const tiles = (opts && opts.tiles) || (ui.profileTiles || []).map((t) => ({ n: stats ? stats[t[0]] || 0 : 0, label: ui.tileLabel(t, stats || {}) }));
 
     const plan = (s, capLines) => {
       const items = [{
@@ -416,7 +421,7 @@
           c.fillText(profile.display_name, x + 136, y + 48);
           c.font = '26px ' + FONT;
           c.fillStyle = '#808080';
-          c.fillText('@' + profile.handle, x + 136, y + 88);
+          c.fillText(handleLine(profile), x + 136, y + 88);
         }
       }];
       if (profile.tagline) items.push(para(ctx, profile.tagline, Math.round(40 * s), 'bold', '#222', INNER, capLines));
@@ -493,5 +498,9 @@
     return toBlob(canvas, 'image/png');
   }
 
-  ui.shareImages = { story, cover, profileStory, profileCover, STORY };
+  // A group's link cover and Story; the Story has one tile, the number of members.
+  const groupCover = (group) => profileCover(asProfile(group));
+  const groupStory = (group, members) => profileStory(asProfile(group), null, { tiles: [{ n: members, label: members === 1 ? 'Member' : 'Members' }] });
+
+  ui.shareImages = { story, cover, profileStory, profileCover, groupStory, groupCover, STORY };
 })();

@@ -255,6 +255,25 @@ create policy "admin delete" on profile_previews for delete to authenticated usi
 grant select on profile_previews to anon, authenticated;
 grant insert, update, delete on profile_previews to authenticated;
 
+-- The same for a group page: /g/<address>, cover stored as group-<group id>.jpg in the "og" bucket.
+create table group_previews (
+  group_id    uuid primary key references groups (id) on delete cascade,
+  slug        text not null,
+  title       text not null,
+  description text not null,
+  image_path  text not null,
+  updated_at  timestamptz not null default now()
+);
+
+alter table group_previews enable row level security;
+create unique index group_previews_slug_key on group_previews (slug);
+create policy "public read" on group_previews for select to anon, authenticated using (true);
+create policy "admin insert" on group_previews for insert to authenticated with check (is_admin());
+create policy "admin update" on group_previews for update to authenticated using (is_admin()) with check (is_admin());
+create policy "admin delete" on group_previews for delete to authenticated using (is_admin());
+grant select on group_previews to anon, authenticated;
+grant insert, update, delete on group_previews to authenticated;
+
 -- Views, Hahas and shares from visitors who are not signed in: the browser sends a random visitor id to track_post(),
 -- which de-duplicates (one view and one share per visitor per post per day, one Haha per visitor) and bumps the counters.
 create table post_visitors (

@@ -304,6 +304,31 @@
     return { done, total: profiles.length };
   };
 
+  // Link preview of a group page (/g/<address>), built the same way.
+  api.publishGroupCover = async function (group) {
+    if (!hasPreviewStore() || !group || !FB.ui || !FB.ui.shareImages) return false;
+    try {
+      const { blob } = await FB.ui.shareImages.groupCover(group);
+      if (FB.remote) await FB.remote.putBlob('og/group-' + group.id, blob);
+      else await db.saveGroupPreview({ group_id: group.id, slug: group.slug, title: group.name + ' (Group) on Facebuko', description: describe(group.tagline ? group.tagline + '. ' + (group.bio || '') : group.bio) || 'Group on Facebuko.' }, blob);
+      return true;
+    } catch (e) {
+      console.warn('Could not save the group link preview:', e.message);
+      return false;
+    }
+  };
+
+  api.publishAllGroupCovers = async function (onProgress) {
+    requireAdmin();
+    const groups = await db.listGroups();
+    let done = 0;
+    for (const g of groups) {
+      if (await api.publishGroupCover(g)) done++;
+      if (onProgress) onProgress(done, groups.length);
+    }
+    return { done, total: groups.length };
+  };
+
   // Builds the preview of every published post (existing posts included) and gives each post its SEO title and slug.
   api.publishAllCovers = async function (onProgress) {
     requireAdmin();

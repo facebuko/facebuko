@@ -170,17 +170,18 @@
     copy.focus();
   };
 
-  // Share a person's or page's profile: the same dialog. The link is /u/<handle> when there is a preview page.
-  ui.shareProfile = function (profile) {
+  // Share a person's, page's or group's page: the same dialog. The link is /u/<handle> (/g/<address> for a group) when there is a preview page.
+  // `o` says what differs: { entity, name, sub, avatar, path, hash, handle, kind, cover(), publish(), story() }.
+  function shareEntity(o) {
     const attached = hasPreviewPage();
-    const url = attached ? location.origin + '/u/' + encodeURIComponent(profile.handle) : location.href.split('#')[0] + '#/profile/' + profile.handle;
-    const text = profile.display_name + ' on Facebuko' + (profile.tagline ? ': ' + profile.tagline : '');
-    const fileBase = 'facebuko-' + profile.handle;
+    const url = attached ? location.origin + o.path + encodeURIComponent(o.handle) : location.href.split('#')[0] + o.hash + o.handle;
+    const text = o.name + ' on Facebuko' + (o.tagline ? ': ' + o.tagline : '');
+    const fileBase = 'facebuko-' + o.handle;
     const q = encodeURIComponent;
 
     const dialog = h('dialog', { class: 'share-dialog', 'aria-labelledby': 'share-title' });
     const close = h('button', { type: 'button', class: 'share-close', 'aria-label': 'Close' }, '\u00d7');
-    const field = h('input', { type: 'text', readonly: true, value: url, 'aria-label': 'Link to this profile' });
+    const field = h('input', { type: 'text', readonly: true, value: url, 'aria-label': 'Link to this ' + o.kind });
     const copy = h('button', { type: 'button', class: 'btn btn-primary' }, 'Copy link');
     const status = h('p', { class: 'share-status', role: 'status' });
     const say = (...parts) => status.replaceChildren(...parts.flat().filter((x) => x !== null && x !== undefined && x !== ''));
@@ -192,17 +193,16 @@
       : 'Cover for the link (1200 \u00d7 630). Messenger, Threads and X cannot read a preview from this link, so attach this image to the post.');
     const coverBox = h('div', { class: 'share-cover', hidden: true }, coverImg, coverNote, coverSave);
     if (coverSave) coverSave.addEventListener('click', () => coverBlob && download(coverBlob, fileBase + '-cover.jpg'));
-    ui.shareImages.profileCover(profile).then(async ({ blob, url: dataUrl }) => {
+    ui.shareImages[o.coverFn](o.entity).then(async ({ blob, url: dataUrl }) => {
       coverBlob = blob;
       coverImg.src = dataUrl;
       coverBox.hidden = false;
       if (coverSave) coverSave.disabled = false;
-      else if (FB.api.canPublishCover() && !(await FB.api.publishProfileCover(profile))) coverNote.textContent = 'The link preview could not be saved; the link still works.';
+      else if (FB.api.canPublishCover() && !(await o.publish(o.entity))) coverNote.textContent = 'The link preview could not be saved; the link still works.';
     }, () => { /* no cover: the link still works */ });
 
-    // Stories show the profile's stats, so they are drawn once the counts are known.
-    const storyReady = FB.api.profileStats(profile.id).catch(() => null)
-      .then((stats) => ui.shareImages.profileStory(profile, stats))
+    // Stories show the stats, so they are drawn once the counts are known.
+    const storyReady = o.story()
       .then((blob) => ({ blob, file: new File([blob], fileBase + '-story.png', { type: 'image/png' }) }));
     storyReady.catch(() => { /* reported when a Story button is used */ });
     async function shareStory(btn, where, help) {
@@ -211,7 +211,7 @@
         const { blob, file } = await storyReady;
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           try {
-            await navigator.share({ files: [file], title: profile.display_name + ' on Facebuko' });
+            await navigator.share({ files: [file], title: o.name + ' on Facebuko' });
             return say('Choose ' + where + ' in the share sheet.');
           } catch (e) {
             if (e && e.name === 'AbortError') return say('');
@@ -272,8 +272,8 @@
     dialog.append(
       h('div', { class: 'share-grip', 'aria-hidden': 'true' }),
       h('header', { class: 'share-head' }, h('h2', { id: 'share-title' }, 'Share'), close),
-      h('div', { class: 'share-preview' }, ui.avatar(profile, 'xs'),
-        h('div', null, h('strong', null, profile.display_name), h('p', { class: 'meta' }, profile.tagline || '@' + profile.handle))),
+      h('div', { class: 'share-preview' }, o.avatar,
+        h('div', null, h('strong', null, o.name), h('p', { class: 'meta' }, o.sub))),
       h('div', { class: 'share-link' }, field, copy),
       h('p', { class: 'share-sub' }, 'Share to'),
       list,
@@ -283,5 +283,22 @@
     document.body.append(dialog);
     dialog.showModal();
     copy.focus();
+  }
+
+  ui.shareProfile = (profile) => shareEntity({
+    entity: profile, kind: 'profile', name: profile.display_name, tagline: profile.tagline, sub: profile.tagline || '@' + profile.handle,
+    avatar: ui.avatar(profile, 'xs'), handle: profile.handle, path: '/u/', hash: '#/profile/', coverFn: 'profileCover',
+    publish: (p) => FB.api.publishProfileCover(p),
+    story: () => FB.api.profileStats(profile.id).catch(() => null).then((stats) => ui.shareImages.profileStory(profile, stats))
+  });
+
+  ui.shareGroup = (group) => {
+    const members = (FB.api.ctx.membersOf.get(group.id) || []).length;
+    return shareEntity({
+      entity: group, kind: 'group', name: group.name, tagline: group.tagline, sub: group.tagline || 'Group \u00b7 ' + FB.plural(members, 'member'),
+      avatar: ui.groupAvatar(group, 'xs'), handle: group.slug, path: '/g/', hash: '#/group/', coverFn: 'groupCover',
+      publish: (g) => FB.api.publishGroupCover(g),
+      story: () => ui.shareImages.groupStory(group, members)
+    });
   };
 })();

@@ -90,7 +90,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Link-preview cover of a post: data/og/<post id>.jpg, made by the browser when the post is published.
 async function ogApi(req, res, id) {
-  const m = id.match(/^(profile-)?(.+)$/);
+  const m = id.match(/^((?:profile|group)-)?(.+)$/);
   if (!UUID.test(m[2])) return send(res, 404, 'Not found');
   const file = path.join(OG, (m[1] || '') + m[2].toLowerCase() + '.jpg');
   if (req.method === 'PUT' || req.method === 'DELETE') {
@@ -199,6 +199,38 @@ function profilePage(req, res, handle) {
   res.end(req.method === 'HEAD' ? '' : html);
 }
 
+// The shareable address of a group, /g/<address>.
+function groupPage(req, res, slug) {
+  const base = (process.env.PUBLIC_URL || 'http://' + req.headers.host).replace(/\/+$/, '');
+  let group = null;
+  try {
+    const db = JSON.parse(fs.readFileSync(path.join(DATA, FILES.db), 'utf8'));
+    group = (db.groups || []).find((g) => g.slug.toLowerCase() === slug.toLowerCase());
+  } catch (e) { /* no database yet */ }
+  if (!group) {
+    res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' });
+    return res.end();
+  }
+  const title = group.name + ' (Group) on Facebuko';
+  const text = plain(group.tagline ? group.tagline + '. ' + (group.bio || '') : group.bio, 160) || 'Group on Facebuko.';
+  const url = base + '/g/' + encodeURIComponent(group.slug);
+  const image = fs.existsSync(path.join(OG, 'group-' + group.id + '.jpg')) ? base + '/og/group-' + group.id + '.jpg' : '';
+  const target = '/#/group/' + encodeURIComponent(group.slug);
+  const tags = [
+    ['property', 'og:site_name', 'Facebuko'], ['property', 'og:type', 'website'], ['property', 'og:title', title],
+    ['property', 'og:description', text], ['property', 'og:url', url],
+    ...(image ? [['property', 'og:image', image], ['property', 'og:image:type', 'image/jpeg'], ['property', 'og:image:width', '1200'], ['property', 'og:image:height', '630'], ['property', 'og:image:alt', 'Preview of the ' + group.name + ' group']] : []),
+    ['name', 'twitter:card', image ? 'summary_large_image' : 'summary'], ['name', 'twitter:title', title], ['name', 'twitter:description', text],
+    ...(image ? [['name', 'twitter:image', image]] : []), ['name', 'description', text]
+  ].map(([k, n, v]) => '<meta ' + k + '="' + n + '" content="' + esc(v) + '">').join('\n');
+  const html = '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>' + esc(title) + '</title>\n' +
+    '<link rel="canonical" href="' + esc(url) + '">\n' + tags + '\n<meta name="robots" content="index,follow,max-image-preview:large">\n' +
+    '<meta http-equiv="refresh" content="0; url=' + esc(target) + '">\n' +
+    '</head><body><main><h1>' + esc(group.name) + '</h1><p>' + esc(text) + '</p><p><a href="' + esc(target) + '">Open this group on Facebuko</a></p></main></body></html>';
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Security-Policy': "default-src 'none'; img-src 'self'", 'X-Content-Type-Options': 'nosniff' });
+  res.end(req.method === 'HEAD' ? '' : html);
+}
+
 async function api(req, res, name) {
   if (name.startsWith('og/')) return ogApi(req, res, name.slice(3));
   const file = FILES[name];
@@ -233,6 +265,8 @@ const server = http.createServer(async (req, res) => {
     if (share && (req.method === 'GET' || req.method === 'HEAD')) return sharePage(req, res, share[1]);
     const prof = pathname.match(/^\/u\/([\w.-]{1,60})$/);
     if (prof && (req.method === 'GET' || req.method === 'HEAD')) return profilePage(req, res, prof[1]);
+    const grp = pathname.match(/^\/g\/([\w.-]{1,80})$/);
+    if (grp && (req.method === 'GET' || req.method === 'HEAD')) return groupPage(req, res, grp[1]);
     if ((pathname === '/robots.txt' || pathname === '/sitemap.xml') && (req.method === 'GET' || req.method === 'HEAD')) {
       const base = (process.env.PUBLIC_URL || 'http://' + req.headers.host).replace(/\/+$/, '');
       if (pathname === '/robots.txt') return send(res, 200, 'User-agent: *\nAllow: /\n\nSitemap: ' + base + '/sitemap.xml\n', 'text/plain; charset=utf-8');
@@ -241,10 +275,10 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n<url><loc>' + esc(base) + '/</loc></url>\n' +
         posts.map((p) => '<url><loc>' + esc(base + '/p/' + (p.slug || p.id)) + '</loc><lastmod>' + esc(String(p.updated_at || p.created_at).slice(0, 10)) + '</lastmod></url>').join('\n') + '\n</urlset>\n', 'application/xml; charset=utf-8');
     }
-    const og = pathname.match(/^\/og\/((?:profile-)?[0-9a-f-]{36})\.jpg$/i);
+    const og = pathname.match(/^\/og\/((?:profile-|group-)?[0-9a-f-]{36})\.jpg$/i);
     if (og && (req.method === 'GET' || req.method === 'HEAD')) {
       const file = path.join(OG, og[1].toLowerCase() + '.jpg');
-      if (!UUID.test(og[1].replace(/^profile-/i, '')) || !fs.existsSync(file)) return send(res, 404, 'Not found');
+      if (!UUID.test(og[1].replace(/^(profile|group)-/i, '')) || !fs.existsSync(file)) return send(res, 404, 'Not found');
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' });
       return res.end(req.method === 'HEAD' ? '' : fs.readFileSync(file));
     }

@@ -16,6 +16,9 @@
       .filter(Boolean)
       .sort((a, b) => a.display_name.localeCompare(b.display_name));
 
+    const shareBtn = h('button', { type: 'button', class: 'btn btn-share', title: 'Share ' + g.name }, h('span', { class: 'icon-share', 'aria-hidden': 'true' }), 'Share');
+    shareBtn.addEventListener('click', () => ui.shareGroup(g));
+
     const header = h('header', { class: 'group-header' },
       h('div', { class: 'group-cover cover-' + (g.cover_class || 1) }),
       h('div', { class: 'group-id' },
@@ -23,7 +26,8 @@
         h('div', { class: 'group-name' },
           h('h1', null, g.name),
           h('p', { class: 'meta' }, 'Group \u00b7 ' + FB.plural(members.length, 'member') + (g.location ? ' \u00b7 ' + g.location : '')),
-          g.tagline ? h('p', { class: 'tagline' }, g.tagline) : null)),
+          g.tagline ? h('p', { class: 'tagline' }, g.tagline) : null,
+          h('p', { class: 'group-actions' }, shareBtn))),
       g.bio ? h('p', { class: 'group-bio' }, g.bio) : null,
       h('section', { class: 'group-members', 'aria-label': 'Members' },
         h('h2', { class: 'box-title' }, 'Members'),

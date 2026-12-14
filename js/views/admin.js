@@ -439,6 +439,7 @@
         });
         await api.refreshDirectory();
         await api.setGroupMembers(saved.id, fd.getAll('members'));
+        api.publishGroupCover(saved); // keeps /g/<address> in step with the group; the link works without it
         ui.flash(existing ? 'Group updated.' : 'Group created.');
         FB.app.renderAll();
         go('#/group/' + saved.slug);
@@ -541,12 +542,19 @@
       ui.flash('Saved ' + r.done + ' of ' + r.total + ' profile previews.');
     }));
 
+    const groupPreviewBtn = h('button', { type: 'button', class: 'btn' }, 'Create link previews for all groups');
+    groupPreviewBtn.addEventListener('click', () => run(groupPreviewBtn, async () => {
+      const r = await api.publishAllGroupCovers((n, total) => ui.flash('Group previews ' + n + '/' + total + '\u2026'));
+      ui.flash('Saved ' + r.done + ' of ' + r.total + ' group previews.');
+    }));
+
     return h('div', null,
       h('dl', { class: 'info data-info' },
         h('dt', null, 'Backend'), h('dd', null, FB.db.name() + (local && !FB.db.persistent ? ' \u2014 storage unavailable, changes last until you close the tab' : '')),
         Object.entries(counts).map(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
       FB.api.canPublishCover() ? h('p', null, previewBtn, ' ', h('span', { class: 'meta' }, 'Posts get a preview automatically when published; this builds it for the ones that already exist.')) : null,
       FB.api.canPublishCover() ? h('p', null, profilePreviewBtn, ' ', h('span', { class: 'meta' }, 'Builds the /u/<handle> preview of every person and page (run once after migration 024).')) : null,
+      FB.api.canPublishCover() ? h('p', null, groupPreviewBtn, ' ', h('span', { class: 'meta' }, 'Builds the /g/<address> preview of every group (run once after migration 026).')) : null,
       local
         ? h('div', null,
             h('p', null, addBtn, ' ', h('span', { class: 'meta' }, 'Keeps your data and adds the sample posts, check-ins, friend-adds, comments and likes. Safe to run twice.')),
