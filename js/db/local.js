@@ -468,8 +468,18 @@
         posts: myPosts.size,
         comments: myComments.size,
         likesGiven: d.likes.filter((l) => l.profile_id === id).length,
-        likesReceived: d.likes.filter((l) => (l.target_type === 'post' ? myPosts : myComments).has(l.target_id)).length
+        likesReceived: d.likes.filter((l) => (l.target_type === 'post' ? myPosts : myComments).has(l.target_id)).length,
+        pokesReceived: (d.profiles.find((p) => p.id === id) || {}).pokes || 0
       };
+    }
+
+    async pokeProfile(profileId) {
+      return this._write((d) => {
+        const p = d.profiles.find((x) => x.id === profileId);
+        if (!p) throw new Error('Unknown profile');
+        p.pokes = (p.pokes || 0) + 1;
+        return { pokes: p.pokes, poked: true };
+      });
     }
 
     /* ---------- maintenance (local only) ---------- */

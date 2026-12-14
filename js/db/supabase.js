@@ -17,7 +17,7 @@
   // Columns written on import, each with the value used when the file has none (null = leave empty).
   const now = () => new Date().toISOString();
   const IMPORT_COLUMNS = {
-    profiles: { id: null, handle: null, display_name: null, kind: 'person', tagline: null, bio: null, location: null, website: null, avatar_class: 1, cover_class: 1, photo: null, photo_source: null, cover: null, cover_source: null, created_at: now },
+    profiles: { id: null, handle: null, display_name: null, kind: 'person', tagline: null, bio: null, location: null, website: null, avatar_class: 1, cover_class: 1, photo: null, photo_source: null, cover: null,     cover_source: null, pokes: 0, created_at: now },
     categories: { id: null, slug: null, name: null, created_at: now },
     groups: { id: null, slug: null, name: null, tagline: null, bio: null, location: null, avatar_class: 1, cover_class: 1, created_at: now },
     group_members: { id: (r) => FB.uuid(), group_id: null, profile_id: null, created_at: now },
@@ -57,7 +57,12 @@
       return unwrap(await this.sb.from('profiles').select('*').eq('handle', String(handle).toLowerCase()).maybeSingle());
     }
     saveProfile(p) {
-      return this._save('profiles', { ...p, handle: String(p.handle || '').trim().toLowerCase() });
+      const { pokes, ...rest } = p; // pokes are only changed by poke_profile()
+      return this._save('profiles', { ...rest, handle: String(p.handle || '').trim().toLowerCase() });
+    }
+
+    async pokeProfile(profileId, visitor) {
+      return unwrap(await this.sb.rpc('poke_profile', { p_profile_id: profileId, p_visitor: visitor }));
     }
     async deleteProfile(id) {
       unwrap(await this.sb.from('profiles').delete().eq('id', id));
@@ -227,7 +232,9 @@
       ]);
       const received = async (type, rows) => (rows.length ? count(head('likes').eq('target_type', type).in('target_id', rows.map((r) => r.id))) : 0);
       const likesReceived = (await received('post', myPosts)) + (await received('comment', myComments));
-      return { posts, comments, likesGiven, likesReceived };
+      const poked = await this.sb.from('profiles').select('pokes').eq('id', id).maybeSingle();
+      const pokesReceived = (!poked.error && poked.data && poked.data.pokes) || 0;
+      return { posts, comments, likesGiven, likesReceived, pokesReceived };
     }
 
     async counts() {

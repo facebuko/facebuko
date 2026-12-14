@@ -8,7 +8,9 @@
   const ui = FB.ui;
   const api = FB.api;
 
-  const TILES = [['posts', 'Posts'], ['comments', 'Comments'], ['likesReceived', 'Likes received'], ['likesGiven', 'Likes given']];
+  // [stat, singular label, plural label]: a count of exactly 1 is singular, anything else (0, 2, ...) plural.
+  const TILES = [['posts', 'Post', 'Posts'], ['comments', 'Comment', 'Comments'], ['likesReceived', 'Like received', 'Likes received'], ['likesGiven', 'Like given', 'Likes given'], ['pokesReceived', 'Poke received', 'Pokes received']];
+  const tileLabel = ([key, one, many], stats) => (stats[key] === 1 ? one : many);
   const monthYear = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const monthKey = (iso) => {
     const d = new Date(iso);
@@ -231,18 +233,42 @@
     const activityTab = tab === 'activity';
     const stats = await api.profileStats(profile.id);
 
-    const tiles = h('ul', { class: 'tl-tiles' }, TILES.map(([key, label]) => h('li', { class: 'tl-tile' }, h('strong', { dataset: { stat: key } }, stats[key]), h('span', null, label))));
+    const tiles = h('ul', { class: 'tl-tiles' }, TILES.map((t) => h('li', { class: 'tl-tile' }, h('strong', { dataset: { stat: t[0] } }, stats[t[0]]), h('span', { dataset: { label: t[0] } }, tileLabel(t, stats)))));
     const refreshStats = async () => {
       try {
         const s = await api.profileStats(profile.id);
-        for (const [key] of TILES) {
-          const el = tiles.querySelector('[data-stat="' + key + '"]');
-          if (el) el.textContent = s[key];
+        for (const t of TILES) {
+          const el = tiles.querySelector('[data-stat="' + t[0] + '"]');
+          if (el) el.textContent = s[t[0]];
+          const label = tiles.querySelector('[data-label="' + t[0] + '"]');
+          if (label) label.textContent = tileLabel(t, s);
         }
       } catch (err) {
         console.error(err);
       }
     };
+
+    const pokeBtn = h('button', { type: 'button', class: 'btn btn-poke' }, h('span', { class: 'icon-poke', 'aria-hidden': 'true' }), 'Poke');
+    const paintPoke = () => {
+      const done = api.pokedToday(profile.id);
+      pokeBtn.disabled = done;
+      pokeBtn.title = done ? 'You already poked ' + profile.display_name + ' today' : 'Poke ' + profile.display_name;
+    };
+    paintPoke();
+    pokeBtn.addEventListener('click', async () => {
+      pokeBtn.disabled = true;
+      try {
+        const total = await api.poke(profile.id);
+        if (total !== null) {
+          ui.flash('You poked ' + profile.display_name + '.');
+          refreshStats();
+        }
+      } catch (err) {
+        console.error(err);
+        ui.flash('Could not poke right now.', 'error');
+      }
+      paintPoke();
+    });
 
     const header = h('header', { class: 'tl-header' },
       h('div', { class: 'tl-cover cover-' + (profile.cover_class || 1) },
@@ -254,6 +280,7 @@
           h('nav', { class: 'tl-tabs', 'aria-label': 'Profile sections' },
             h('a', { class: 'btn', href: base, 'aria-current': activityTab ? null : 'page' }, 'Timeline'),
             h('a', { class: 'btn', href: base + '/activity', 'aria-current': activityTab ? 'page' : null }, 'Activity'),
+                        pokeBtn,
             FB.auth.isAdmin() ? h('a', { class: 'btn', href: '#/admin/profiles/' + profile.id }, 'Edit Profile') : null))),
       h('div', { class: 'tl-info' }, ui.avatar(profile, 'xl'), tiles),
       h('div', { class: 'tl-about' },

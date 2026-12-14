@@ -581,4 +581,24 @@
       inFlight.delete(key);
     }
   };
+
+  // A visitor can poke a person or page once a day. Returns the new poke count, or null when already poked today.
+  api.pokedToday = (profileId) => (store.get('fb.poked') || {})[profileId] === today();
+  api.poke = async function (profileId) {
+    if (!db.pokeProfile || api.pokedToday(profileId)) return null;
+    const key = 'poke:' + profileId;
+    if (inFlight.has(key)) return null;
+    inFlight.add(key);
+    try {
+      const res = await db.pokeProfile(profileId, visitorId());
+      if (!res) return null;
+      const poked = store.get('fb.poked') || {};
+      for (const k of Object.keys(poked)) if (poked[k] !== today()) delete poked[k];
+      poked[profileId] = today();
+      store.set('fb.poked', poked);
+      return res.pokes;
+    } finally {
+      inFlight.delete(key);
+    }
+  };
 })();
