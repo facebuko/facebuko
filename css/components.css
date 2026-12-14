@@ -194,8 +194,8 @@
 .tl-tabs .btn[aria-current="page"] { background: #fff; color: var(--blue); border-color: #fff; }
 .btn-poke:disabled { opacity: .6; cursor: default; }
 .icon-poke {
-  display: inline-block; width: 13px; height: 13px; vertical-align: -2px; margin-right: 4px;
-  background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%233b5998'%3E%3Crect x='8.5' y='1.5' width='3.4' height='13' rx='1.7'/%3E%3Crect x='11.9' y='7.5' width='3' height='9' rx='1.5'/%3E%3Crect x='14.9' y='8.5' width='3' height='8' rx='1.5'/%3E%3Crect x='17.9' y='10' width='2.7' height='6.500' rx='1.35'/%3E%3Cpath d='M8.5 12H20.6V16.500c0 3.500-2.500 6-6 6h-1.500c-2.500 0-4-1-5.500-3L3.500 15a1.500 1.500 0 0 1 2.400-1.800L8.500 15.500z'/%3E%3C/g%3E%3C/svg%3E");
+  display: inline-block; width: 18px; height: 12px; vertical-align: -2px; margin-right: 4px;
+  background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 16'%3E%3Cg fill='%233b5998'%3E%3Crect x='0.5' y='4' width='3.5' height='10'/%3E%3Cpath d='M5 5l4.500-2.100Q11 2 13 2.200l8.500 1Q23.200 3.600 22.800 5.200Q22.300 6.600 20.700 6.500L15.800 6.200Q16.800 7.500 15.800 8.600Q16.800 9.800 15.500 11Q16.200 12.400 14.800 13.800L10 14H5z'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 .tl-info { display: flex; align-items: flex-start; gap: 16px; padding: 0 20px; }
