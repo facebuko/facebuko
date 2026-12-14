@@ -26,6 +26,7 @@
 
 .activity-list > li { padding: 5px 0; border-bottom: 1px solid var(--line-soft); }
 .activity-list > li:last-child { border-bottom: 0; }
+.activity-more-row { margin: 6px 0 0; text-align: center; }
 .activity { display: flex; gap: 6px; }
 .activity-text { min-width: 0; overflow-wrap: anywhere; }
 

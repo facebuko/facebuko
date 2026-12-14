@@ -137,6 +137,37 @@
     return h('a', { href: src }, label);
   };
 
+  // An activity list that can be pushed back in time: "Show older activity" asks load(limit) for more.
+  // load must return the activities with `.exhausted` set once there are no older ones.
+  ui.activityFeed = function ({ load, limit, step, viewerId, cls }) {
+    const list = h('ol', { class: 'activity-list' + (cls ? ' ' + cls : '') });
+    const more = h('button', { type: 'button', class: 'btn btn-small activity-more' }, 'Show older activity');
+    const wrap = h('div', null, list, h('p', { class: 'activity-more-row' }, more));
+    const none = ui.empty('No activity yet.');
+    let size = limit;
+    const paint = (acts) => {
+      list.replaceChildren(...acts.map((a) => ui.activityItem(a, viewerId)));
+      more.hidden = !!acts.exhausted;
+      wrap.hidden = false;
+      if (!acts.length) wrap.replaceChildren(none);
+    };
+    more.addEventListener('click', async () => {
+      more.disabled = true;
+      more.textContent = 'Loading\u2026';
+      try {
+        size += step || limit;
+        paint(await load(size));
+      } catch (err) {
+        ui.flash(err.message || 'Could not load older activity.', 'error');
+        size -= step || limit;
+      } finally {
+        more.disabled = false;
+        more.textContent = 'Show older activity';
+      }
+    });
+    return { el: wrap, paint };
+  };
+
   // One line of the activity ticker / profile activity tab. `viewerId` is the profile whose tab is shown:
   // for a friendship made by someone else it is named first ("Person 2 and Person 1 are now friends").
   ui.activityItem = function (a, viewerId) {

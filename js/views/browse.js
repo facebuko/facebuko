@@ -40,7 +40,9 @@
 
     async activity() {
       const acts = await api.activities({ limit: 40 });
-      return ['Recent Activity', acts.length ? h('ol', { class: 'activity-list browse-activity' }, acts.map((a) => ui.activityItem(a))) : ui.empty('No activity yet.')];
+      const feed = ui.activityFeed({ load: (n) => api.activities({ limit: n }), limit: 40, step: 40, cls: 'browse-activity' });
+      feed.paint(acts);
+      return ['Recent Activity', feed.el];
     },
 
     async tags() {

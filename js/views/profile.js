@@ -302,8 +302,9 @@
 
     if (activityTab) {
       const acts = await api.profileActivities(profile.id, 30);
-      const body = h('section', { class: 'box tl-activity' }, h('h2', { class: 'box-title' }, 'Recent Activity'),
-        acts.length ? h('ol', { class: 'activity-list' }, acts.map((a) => ui.activityItem(a, profile.id))) : ui.empty('No activity yet.'));
+      const feed = ui.activityFeed({ load: (n) => api.profileActivities(profile.id, n), limit: 30, step: 30, viewerId: profile.id });
+      feed.paint(acts);
+      const body = h('section', { class: 'box tl-activity' }, h('h2', { class: 'box-title' }, 'Recent Activity'), feed.el);
       return { title: profile.display_name, node: h('div', { class: 'view tl-page' }, header, body) };
     }
 

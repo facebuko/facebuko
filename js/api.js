@@ -145,12 +145,14 @@
     const posts = new Map((await Promise.all(postIds.map((id) => db.getPost(id)))).filter(Boolean).map((p) => [p.id, p]));
     // Comment activities know the comment (and the one it replies to) so they can name whose comment it is.
     const comments = new Map((postIds.length ? await db.listComments({ postIds }) : []).map((c) => [c.id, c]));
-    return rows
+    const out = rows
       .map((a) => {
         const comment = a.target_type === 'comment' ? comments.get(a.target_id) : null;
         return { ...a, actor: ctx.profiles.get(a.actor_id), post: posts.get(a.post_id), comment, parent: comment && comment.parent_id ? comments.get(comment.parent_id) : null };
       })
       .filter((a) => a.actor && ((a.verb === 'uploaded' || a.verb === 'cover') && !a.post_id ? true : a.post && ctx.profiles.has(a.post.author_id)));
+    out.exhausted = rows.length < limit;
+    return out;
   };
 
   // A profile's own activity, plus friend/follow posts made by others about it, plus comments, replies and likes
@@ -163,10 +165,12 @@
       (a.verb === 'liked' && a.comment && a.comment.author_id === profileId) ||
       (a.verb === 'replied' && a.parent && a.parent.author_id === profileId)));
     const seen = new Set();
-    return [...own, ...friended, ...received]
+    const all = [...own, ...friended, ...received]
       .filter((a) => !seen.has(a.id) && seen.add(a.id))
-      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-      .slice(0, limit);
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const out = all.slice(0, limit);
+    out.exhausted = own.exhausted && all.length <= limit;
+    return out;
   };
 
   // Dates of every post on an author's timeline (drives the timeline's year list).
