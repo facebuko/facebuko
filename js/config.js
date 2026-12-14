@@ -6,6 +6,8 @@ window.FB = window.FB || {};
 FB.config = {
   backend: 'supabase', // 'local' | 'supabase'
   pageSize: 8,
+  feedPageSize: 10, // posts per fetch in feeds that load as you scroll
+  feedPauseEvery: 0, // 0 = keep loading while scrolling; N = pause (show "Older Posts") every N posts
   local: {
     storageKey: 'facebuko.db.v1',
     server: '/api', // used automatically when the site is opened through server.js (node server.js); '' turns it off

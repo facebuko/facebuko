@@ -478,14 +478,23 @@
   }
   ui.postCard = postCard;
 
-  /* ---------- timeline with "Older Posts" paging ---------- */
+  /* ---------- timeline with "Older Posts" paging ----------
+   * The next page loads by itself as the end of the list scrolls into view (with a "Loading" line); the button stays
+   * as a fallback and takes over if loading fails. A page is FB.config.feedPageSize posts. */
   ui.timeline = function (query, { empty } = {}) {
-    const size = FB.config.pageSize;
+    const size = FB.config.feedPageSize || FB.config.pageSize;
     const list = h('div', { class: 'post-list' });
     const more = h('button', { type: 'button', class: 'btn more', hidden: true }, 'Older Posts');
-    const el = h('section', { class: 'timeline', 'aria-label': 'Posts' }, list, more);
+    const loading = h('p', { class: 'loading-more', role: 'status', hidden: true }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), ' Loading more posts\u2026');
+    const sentinel = h('div', { class: 'timeline-end', 'aria-hidden': 'true' });
+    const el = h('section', { class: 'timeline', 'aria-label': 'Posts' }, list, loading, more, sentinel);
     let offset = 0;
     let emptyEl = null;
+    let busy = false;
+    let sinceClick = 0;
+    const pauseAt = FB.config.feedPauseEvery || 0;
+    let auto = 'IntersectionObserver' in window;
+    let observer = null;
 
     const card = (p, opts) => postCard(p, { onDeleted: (post) => { document.getElementById('post-' + post.id)?.remove(); checkEmpty(); } , ...opts });
     const checkEmpty = () => {
@@ -495,17 +504,58 @@
     };
 
     async function load() {
+      busy = true;
       more.disabled = true;
-      // Ask for one extra row to know whether another page exists.
-      const rows = await api.listFeed({ ...query, limit: size + 1, offset });
-      const posts = rows.slice(0, size);
-      offset += posts.length;
-      posts.forEach((p) => list.append(card(p)));
-      more.hidden = rows.length <= size;
-      more.disabled = false;
-      checkEmpty();
+      loading.hidden = false;
+      try {
+        // Ask for one extra row to know whether another page exists.
+        const rows = await api.listFeed({ ...query, limit: size + 1, offset });
+        const posts = rows.slice(0, size);
+        offset += posts.length;
+        posts.forEach((p) => list.append(card(p)));
+        sinceClick += posts.length;
+        const paused = pauseAt > 0 && sinceClick >= pauseAt;
+        more.hidden = rows.length <= size || (auto && !paused);
+        more.textContent = 'Older Posts';
+        if (rows.length <= size) stop();
+        else if (paused && observer) observer.unobserve(sentinel);
+        checkEmpty();
+      } finally {
+        busy = false;
+        more.disabled = false;
+        loading.hidden = true;
+        watch();
+      }
     }
-    more.addEventListener('click', () => guarded(more, load));
+
+    // Observing again after each page re-checks a sentinel that is still on screen (a short page).
+    function watch() {
+      if (!auto) return;
+      if (pauseAt > 0 && sinceClick >= pauseAt) return;
+      if (!observer) {
+        observer = new IntersectionObserver((entries) => {
+          if (!el.isConnected) return stop();
+          if (entries.some((e) => e.isIntersecting) && !busy) autoLoad();
+        }, { rootMargin: '400px 0px' });
+      }
+      observer.unobserve(sentinel);
+      if (offset) observer.observe(sentinel);
+    }
+    function stop() {
+      if (observer) observer.disconnect();
+      observer = null;
+      auto = false;
+    }
+    async function autoLoad() {
+      try {
+        await load();
+      } catch (err) {
+        stop();
+        more.hidden = false; // the button takes over
+        ui.flash(err.message || 'Could not load more posts.', 'error');
+      }
+    }
+    more.addEventListener('click', () => { sinceClick = 0; guarded(more, load); });
 
     return {
       el,
