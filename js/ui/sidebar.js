@@ -26,6 +26,23 @@
 
   FB.sidebar = {
     about,
+
+    // Right column of the profile Activity tab: the disclaimer plus the tongue-in-cheek contact notes.
+    notes() {
+      const removal = h('button', { type: 'button', class: 'btn btn-small' }, '1');
+      removal.addEventListener('click', () => {
+        const url = FB.config.removalUrl;
+        if (url) window.open(url, '_blank', 'noopener');
+        else ui.flash('Your call is important to us. Please stay on the line.');
+      });
+      return [
+        about.disclaimer(),
+        h('section', { class: 'box about-box' },
+          h('p', null, 'If you wish to remove your entity or branding from Facebuko, press ', removal, '.'),
+          h('p', null, 'If you have an oily face, press powder.'),
+          h('p', null, 'If you wish to donate to or collaborate with Facebuko, praise the Lord.'))
+      ];
+    },
     // current: the active hash path (e.g. "/category/tech") for aria-current.
     async left(current) {
       const me = api.ctx.me;

@@ -304,7 +304,9 @@
       const acts = await api.profileActivities(profile.id, 30);
       const feed = ui.activityFeed({ load: (n) => api.profileActivities(profile.id, n), limit: 30, step: 30, viewerId: profile.id });
       feed.paint(acts);
-      const body = h('section', { class: 'box tl-activity' }, h('h2', { class: 'box-title' }, 'Recent Activity'), feed.el);
+      const body = h('div', { class: 'tl-activity-row' },
+        h('section', { class: 'box tl-activity' }, h('h2', { class: 'box-title' }, 'Recent Activity'), feed.el),
+        h('aside', { class: 'tl-activity-side', 'aria-label': 'Disclaimer and notes' }, ...FB.sidebar.notes()));
       return { title: profile.display_name, node: h('div', { class: 'view tl-page' }, header, body) };
     }
 

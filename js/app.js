@@ -52,7 +52,8 @@
   phone.addEventListener('change', () => { if (!phone.matches) app.refreshSide(); });
 
   async function renderSide() {
-    if (isProfileRoute() || phone.matches) return;
+    if (phone.matches) return;
+    if (isProfileRoute()) return;
     const t = token;
     const [left, right] = await Promise.all([FB.sidebar.left(currentPath()), FB.sidebar.right()]);
     if (t !== token) return;
