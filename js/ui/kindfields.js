@@ -120,14 +120,14 @@
         break;
       case 'friend': {
         const people = [...FB.api.ctx.profiles.values()].filter((p) => p.id !== excludeId).sort((a, b) => a.display_name.localeCompare(b.display_name));
-        c.friend = choice([['', 'Choose a profile\u2026'], ...people.map((p) => [p.id, `${p.display_name} (@${p.handle})`])], existing.friend_id || '');
+        c.friend = ui.combo({ name: 'friend', value: existing.friend_id || '', placeholder: 'Type a name or @handle\u2026', options: people.map((p) => ({ value: p.id, label: `${p.display_name} (@${p.handle})` })) });
         rows = [labelled('Added as a friend', c.friend, 'Shows as "<author> and <this profile> are now friends".')];
         read = () => ({ friend_id: c.friend.value });
         break;
       }
       case 'follow': {
         const people = [...FB.api.ctx.profiles.values()].filter((p) => p.id !== excludeId).sort((a, b) => a.display_name.localeCompare(b.display_name));
-        c.follow = choice([['', 'Choose a profile\u2026'], ...people.map((p) => [p.id, `${p.display_name} (@${p.handle})`])], existing.follow_id || '');
+        c.follow = ui.combo({ name: 'follow', value: existing.follow_id || '', placeholder: 'Type a name or @handle\u2026', options: people.map((p) => ({ value: p.id, label: `${p.display_name} (@${p.handle})` })) });
         rows = [labelled('Follows', c.follow, 'Shows as "<author> follows <this profile>". The order is the same in both profiles\u2019 Recent Activity.')];
         read = () => ({ follow_id: c.follow.value });
         break;
@@ -189,11 +189,15 @@
         const people = [...ctx.profiles.values()].filter((p) => p.id !== excludeId).sort((a, b) => a.display_name.localeCompare(b.display_name));
         const groups = [...ctx.groups.values()].filter((g) => (ctx.membersOf.get(g.id) || []).includes(excludeId)).sort((a, b) => a.name.localeCompare(b.name));
         const was = existing.to_type ? existing.to_type + ':' + existing.to_id : '';
-        const opt = (value, label) => h('option', { value, selected: value === was }, label);
-        c.to = h('select', null,
-          h('option', { value: '' }, 'Choose who or which group\u2026'),
-          h('optgroup', { label: 'People and pages' }, people.map((p) => opt('profile:' + p.id, `${p.display_name} (@${p.handle})`))),
-          groups.length ? h('optgroup', { label: 'Groups' }, groups.map((g) => opt('group:' + g.id, g.name))) : null);
+        c.to = ui.combo({
+          name: 'to',
+          value: was,
+          placeholder: 'Type a person, page or group\u2026',
+          options: [
+            ...people.map((p) => ({ value: 'profile:' + p.id, label: `${p.display_name} (@${p.handle})` })),
+            ...groups.map((g) => ({ value: 'group:' + g.id, label: g.name, detail: 'Group' }))
+          ]
+        });
         rows = [labelled('Write to', c.to, 'Shows as "<author> \u25b8 <recipient>" and appears on the recipient\u2019s timeline or in the group. Group posts need a member as the author.')];
         read = () => {
           const [to_type, to_id] = c.to.value.split(':');

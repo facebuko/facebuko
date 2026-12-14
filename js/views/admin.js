@@ -124,35 +124,43 @@
     const draftData = isDraft ? existing.media : null;
     const startCats = isDraft ? draftData.category_ids || (draftData.category_id ? [draftData.category_id] : []) : (p.categories || []).map((c) => c.id);
     const formValues = isDraft ? { tags: draftData.tags || '' } : { tags: (p.tags || []).join(', ') };
-
-    // Categories: any number can be ticked, and a new one can be added here without visiting the Categories tab.
-    const catBox = h('div', { class: 'member-picker cat-picker' });
-    const addCat = (c, checked) =>
-      catBox.append(h('label', { class: 'member-check' }, h('input', { type: 'checkbox', value: c.id, checked }), ' ', c.name));
+    let tagPool = [];
+    FB.db.trendingTags(1000).then((r) => { tagPool = r.map((x) => x.tag); }).catch(() => {});
+    const chosen = [...startCats];
+    const chips = h('div', { class: 'chips' });
     const drawCats = () => {
-      const ticked = new Set(startCats);
-      sortedCategories().forEach((c) => addCat(c, ticked.has(c.id)));
+      chips.replaceChildren(...chosen.map((id) => {
+        const c = api.ctx.categories.get(id);
+        return c ? h('span', { class: 'chip' }, c.name, ' ',
+          h('button', { type: 'button', class: 'chip-x', 'aria-label': 'Remove ' + c.name, onclick: () => { chosen.splice(chosen.indexOf(id), 1); drawCats(); } }, '\u00d7')) : null;
+      }));
     };
     drawCats();
-    const chosenCats = () => [...catBox.querySelectorAll('input:checked')].map((el) => el.value);
-    const newCat = input('new_category', '', { placeholder: 'New category name', maxlength: 60, 'aria-label': 'New category name' });
-    const newCatBtn = h('button', { type: 'button', class: 'btn btn-small' }, 'Add category');
-    const makeCat = () => {
-      if (!newCat.value.trim()) return;
-      run(newCatBtn, async () => {
-        const c = await FB.db.saveCategory({ name: newCat.value });
-        await api.refreshDirectory();
-        const ticked = chosenCats();
-        catBox.replaceChildren();
-        sortedCategories().forEach((x) => addCat(x, x.id === c.id || ticked.includes(x.id)));
-        newCat.value = '';
-        ui.flash('Category added.');
-      });
-    };
-    newCatBtn.addEventListener('click', makeCat);
-    newCat.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); makeCat(); }
+    const chosenCats = () => [...chosen];
+    const newCat = input('new_category', '', { placeholder: 'Type to find a category, or a new name to create it', maxlength: 60, autocomplete: 'off', 'aria-label': 'Add category' });
+    const addChosen = (id) => { if (!chosen.includes(id)) chosen.push(id); newCat.value = ''; drawCats(); };
+    ui.suggest(newCat, {
+      items: (q) => {
+        const n = q.trim().toLowerCase();
+        const list = sortedCategories().filter((c) => !chosen.includes(c.id) && (!n || c.name.toLowerCase().includes(n)))
+          .map((c) => ({ label: c.name, id: c.id }));
+        if (n && !sortedCategories().some((c) => c.name.toLowerCase() === n)) list.push({ label: 'Create "' + q.trim() + '"', create: q.trim() });
+        return list;
+      },
+      pick: async (it) => {
+        if (it.id) return addChosen(it.id);
+        try {
+          const c = await FB.db.saveCategory({ name: it.create });
+          await api.refreshDirectory();
+          addChosen(c.id);
+          ui.flash('Category added.');
+        } catch (err) {
+          ui.flash(err.message || 'Could not add the category.');
+        }
+      }
     });
+    newCat.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+    const catBox = h('div', { class: 'cat-picker' }, chips, newCat);
 
     const body = text('body', p.body, 8);
     ui.mentionable(body);
@@ -163,7 +171,7 @@
 
     // The post type decides which media fields appear; the text becomes an optional caption.
     const kindSel = select('kind', FB.media.KINDS.map(([value, label]) => ({ value, label })), p.kind || 'status');
-    const authorSel = select('author_id', sortedProfiles().map((a) => ({ value: a.id, label: `${a.display_name} (@${a.handle})` })), p.author_id);
+    const authorSel = ui.combo({ name: 'author_id', options: sortedProfiles().map((a) => ({ value: a.id, label: `${a.display_name} (@${a.handle})` })), value: p.author_id });
     const slot = h('div', { class: 'kind-slot' });
     const controlsOf = () => [...slot.querySelectorAll('input, textarea, select')].filter((el) => el.type !== 'file');
     const snapshot = () => controlsOf().map((el) => (el.type === 'radio' || el.type === 'checkbox' ? el.checked : el.value));
@@ -213,8 +221,8 @@
       h('div', { class: 'field' }, h('span', { class: 'label' }, 'Preview'), preview),
       slot,
       citeField,
-      h('fieldset', { class: 'field' }, h('legend', null, 'Categories'), catBox, h('div', null, newCat, ' ', newCatBtn), h('small', { class: 'hint' }, 'Tick as many as apply. Type a name and Add category to create a new one.')),
-      field('Tags', input('tags', formValues.tags), 'Separate tags with commas; spaces stay inside a tag ("PBB Collab 3.0" becomes #pbbcollab30). #hashtags in the body are added automatically.'),
+      h('fieldset', { class: 'field' }, h('legend', null, 'Categories'), catBox, h('small', { class: 'hint' }, 'Type to search and pick as many as apply. A name that does not exist yet can be created from the list.')),
+            field('Tags', ui.tagSuggest(input('tags', formValues.tags, { autocomplete: 'off' }), () => tagPool), 'Separate tags with commas; spaces stay inside a tag ("PBB Collab 3.0" becomes #pbbcollab30). #hashtags in the body are added automatically.'),
       field('Date', input('created_at', FB.toInputDate(p.created_at), { type: 'datetime-local', required: true }), 'New posts default to now. Set an earlier date to backdate the post.'),
       draft ? h('p', { class: 'hint' }, 'A post that is not valid yet cannot be published. Save it as a draft to finish it later; drafts are listed under Admin → Draft and are not visible to readers.') : null,
       h('p', { class: 'form-actions' }, save, draft ? ' ' : null, draft, ' ', h('a', { class: 'btn', href: back }, 'Cancel')));

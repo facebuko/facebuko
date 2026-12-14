@@ -101,13 +101,19 @@
   }
 
   function renderActor() {
-    const select = $('#actor-select');
     const me = FB.api.ctx.me;
-    const group = (kind) => {
-      const list = [...FB.api.ctx.profiles.values()].filter((p) => p.kind === kind).sort((a, b) => a.display_name.localeCompare(b.display_name));
-      return list.length ? h('optgroup', { label: kind === 'person' ? 'People' : 'Pages' }, list.map((p) => h('option', { value: p.id, selected: !!me && p.id === me.id }, p.display_name))) : null;
-    };
-    select.replaceChildren(group('person'), group('page'));
+    const profiles = [...FB.api.ctx.profiles.values()].sort((a, b) => a.display_name.localeCompare(b.display_name));
+    const options = profiles.map((p) => ({ value: p.id, label: p.display_name, detail: (p.kind === 'page' ? 'Page' : 'Person') + ' \u00b7 @' + p.handle }));
+    const combo = FB.ui.combo({ name: 'actor', options, value: me ? me.id : '' });
+    combo.id = 'actor-select';
+    combo.addEventListener('change', () => {
+      if (!FB.auth.isAdmin()) return;
+      FB.api.setMe(combo.value);
+      FB.ui.flash('Now acting as ' + FB.api.ctx.me.display_name + '.');
+      renderNav();
+      app.render();
+    });
+    $('#actor-slot').replaceChildren(combo);
   }
 
   // With an empty database there is no profile to act as yet (import a file or create one in Admin).
@@ -135,14 +141,6 @@
         return FB.ui.flash(err.message || 'Could not sign out.', 'error');
       }
       if (location.hash !== '#/') location.hash = '#/';
-    });
-
-    $('#actor-select').addEventListener('change', (e) => {
-      if (!FB.auth.isAdmin()) return;
-      FB.api.setMe(e.target.value);
-      FB.ui.flash('Now acting as ' + FB.api.ctx.me.display_name + '.');
-      renderNav();
-      app.render();
     });
 
     $('#search-form').addEventListener('submit', (e) => {

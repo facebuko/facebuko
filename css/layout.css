@@ -50,6 +50,9 @@
 .actor { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 11px; }
 .actor label { color: #d8dfea; }
 .actor select { max-width: 180px; border-color: #1d2a5b; }
+.actor .combo input[type="text"] { width: 180px; border-color: #1d2a5b; }
+.combo { display: inline-block; }
+.combo input[type="text"] { min-width: 220px; }
 
 /* ---------- three columns: 2 / 4 / 2 ---------- */
 #page {

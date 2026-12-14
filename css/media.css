@@ -23,6 +23,11 @@
 .mention-name { font-weight: bold; }
 .mention-meta { margin-left: auto; color: var(--gray); font-size: 11px; white-space: nowrap; }
 .mention-item.active .mention-meta { color: #dfe5f1; }
+.combo-list { max-height: 260px; overflow-y: auto; color: var(--text, #333); }
+.cat-picker { max-width: 560px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.chip { background: #d8dfea; border: 1px solid #bdc7d8; padding: 1px 4px 1px 6px; font-size: 11px; }
+.chip-x { border: 0; background: none; cursor: pointer; font-weight: bold; color: var(--gray-dark); padding: 0 2px; }
 
 /* ---------- composer post-type tabs ---------- */
 .kind-tabs { display: flex; flex-wrap: wrap; margin: 0 0 6px; border-bottom: 1px solid var(--line); }
