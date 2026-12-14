@@ -124,6 +124,12 @@
       delete q.groupSlug;
     }
     if (q.wallOf) q.wallHandle = (ctx.profiles.get(q.wallOf) || {}).handle;
+    // A search also finds posts by, written to, befriending or mentioning a person or page whose name or handle matches.
+    if (q.search) {
+      const term = String(q.search).toLowerCase().replace(/^@/, '').trim();
+      if (term) q.searchProfileIds = [...ctx.profiles.values()].filter((p) => p.display_name.toLowerCase().includes(term) || p.handle.toLowerCase().includes(term)).map((p) => p.id).slice(0, 100);
+      q.searchHandles = [...ctx.profiles.values()].filter((p) => (q.searchProfileIds || []).includes(p.id)).map((p) => p.handle);
+    }
     return hydrate(await db.listPosts(q));
   };
 

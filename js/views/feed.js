@@ -32,7 +32,15 @@
   views.search = ([q]) => {
     const term = decodeURIComponent(q || '').trim();
     if (!term) return views.home();
-    return feedView('Search: ' + term, null, { search: term }, { empty: 'No posts matched your search.' });
+    // Shown at once; the results replace the notice when the search finishes.
+    const tl = ui.timeline({ search: term }, { empty: 'No posts matched your search.' });
+    const loading = h('p', { class: 'empty', role: 'status' }, 'Searching\u2026');
+    const title = 'Search: ' + term;
+    const node = h('div', { class: 'view' }, heading(title, null), loading, tl.el);
+    tl.el.hidden = true;
+    tl.load().catch((err) => { console.error(err); loading.textContent = 'The search failed. Please try again.'; })
+      .then(() => { if (loading.textContent === 'Searching\u2026') loading.remove(); tl.el.hidden = false; });
+    return { title, node };
   };
 
   views.post = async ([id]) => {

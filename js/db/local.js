@@ -297,8 +297,20 @@
       if (o.tag) rows = rows.filter((p) => (p.tags || []).includes(o.tag));
       if (o.search) {
         const q = String(o.search).toLowerCase();
+        const people = new Set(o.searchProfileIds || []);
+        const d = this._d();
+        const commentOf = new Map(d.comments.map((c) => [c.id, c.post_id]));
+        const handles = o.searchHandles || [];
+        const engaged = new Set([
+          ...d.likes.filter((l) => people.has(l.profile_id)).map((l) => (l.target_type === 'post' ? l.target_id : commentOf.get(l.target_id))),
+          ...d.comments.filter((c) => people.has(c.author_id) || handles.some((hd) => FB.mentions.handles(c.body).includes(hd))).map((c) => c.post_id)
+        ]);
         rows = rows.filter(
           (p) =>
+            engaged.has(p.id) ||
+            people.has(p.author_id) ||
+            (p.mentions || []).some((id) => people.has(id)) ||
+            (p.media && (people.has(p.media.to_id) || people.has(p.media.friend_id))) ||
             (p.title || '').toLowerCase().includes(q) ||
             p.body.toLowerCase().includes(q) ||
             (p.tags || []).some((t) => t.includes(q.replace(/^#/, ''))) ||

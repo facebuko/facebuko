@@ -121,6 +121,22 @@
         const ids = [...new Set([...unwrap(likes).map((l) => l.target_id), ...unwrap(comments).map((c) => c.post_id), ...mentioned.map((c) => c.post_id)])];
         if (ids.length) engaged = `,id.in.(${ids.join(',')})`;
       }
+      // A search also matches posts the matching people or pages liked or commented on.
+      let searched = '';
+      if (o.search && o.searchProfileIds && o.searchProfileIds.length) {
+        const handles = (o.searchHandles || []).slice(0, 30);
+        const [likes, comments, commentLikes, mentionedIn] = await Promise.all([
+          this.sb.from('likes').select('target_id').in('profile_id', o.searchProfileIds).eq('target_type', 'post'),
+          this.sb.from('comments').select('post_id').in('author_id', o.searchProfileIds),
+          this.sb.from('likes').select('target_id').in('profile_id', o.searchProfileIds).eq('target_type', 'comment'),
+          handles.length ? this.sb.from('comments').select('post_id, body').or(handles.map((hd) => `body.ilike.%@${hd}%`).join(',')) : Promise.resolve({ data: [] })
+        ]);
+        const likedComments = unwrap(commentLikes).map((l) => l.target_id);
+        const viaLikes = likedComments.length ? unwrap(await this.sb.from('comments').select('post_id').in('id', likedComments)) : [];
+        const mentioned = unwrap(mentionedIn).filter((c) => handles.some((hd) => FB.mentions.handles(c.body).includes(hd)));
+        const ids = [...new Set([...unwrap(likes).map((l) => l.target_id), ...unwrap(comments).map((c) => c.post_id), ...viaLikes.map((c) => c.post_id), ...mentioned.map((c) => c.post_id)])];
+        if (ids.length) searched = `,id.in.(${ids.join(',')})`;
+      }
       return this._all('posts', (q) => {
         // Drafts (media.draft) are hidden unless o.drafts is 'only'.
         q = o.drafts === 'only' ? q.eq('media->>draft', 'true') : q.or('media->>draft.is.null,media->>draft.neq.true');
@@ -131,7 +147,8 @@
         if (o.tag) q = q.contains('tags', [o.tag]);
         if (o.search) {
           const s = escapeLike(o.search);
-          q = q.or(`body.ilike.%${s}%,title.ilike.%${s}%`);
+          const ids = (o.searchProfileIds || []).join(',');
+          q = q.or(`body.ilike.%${s}%,title.ilike.%${s}%` + (ids.length ? `,author_id.in.(${ids}),mentions.ov.{${ids}},media->>to_id.in.(${ids}),media->>friend_id.in.(${ids})${searched}` : ''));
         }
         q = q.order('created_at', { ascending: false });
         const off = o.offset || 0;
