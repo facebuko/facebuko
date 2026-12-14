@@ -8,7 +8,24 @@
 
   const box = (title, ...children) => h('section', { class: 'box' }, h('h2', { class: 'box-title' }, title), ...children);
 
+  // The Facebuko profile row, its short description and the disclaimer; shared by the sidebar and the phone "About Us" page.
+  const about = {
+    site() {
+      const site = [...api.ctx.profiles.values()].find((p) => p.handle === 'facebuko');
+      return site ? h('section', { class: 'box me-box' },
+        ui.avatar(site, 'sm'),
+        h('div', null, h('p', { class: 'me-name' }, ui.profileLink(site)), h('p', { class: 'meta' }, 'Satire Website'))) : null;
+    },
+    intro: () => h('section', { class: 'box about-box' },
+      h('p', null, h('em', null, 'Sinabi nila \u2018yan?'), ' Hindi.'),
+      h('p', null, 'Satire (or parody) is the art of exaggerating real life, people and things to make fun of them and make a point.')),
+    disclaimer: () => h('section', { class: 'box disclaimer' },
+      h('h2', { class: 'box-title' }, 'Disclaimer'),
+      h('p', null, 'The views and opinions of the characters and brands in this website are works of satire and parody. They do not reflect the views or opinions of any actual persons, entities or brands, and any resemblance is purely coincidental.'))
+  };
+
   FB.sidebar = {
+    about,
     // current: the active hash path (e.g. "/category/tech") for aria-current.
     async left(current) {
       const me = api.ctx.me;
@@ -28,6 +45,8 @@
         acting ? h('section', { class: 'box me-box' },
           ui.avatar(me, 'sm'),
           h('div', null, h('p', { class: 'me-name' }, ui.profileLink(me)), h('p', { class: 'meta' }, FB.KINDS[me.kind]))) : null,
+        admin ? null : about.site(),
+        admin ? null : about.intro(),
         h('nav', { class: 'box', 'aria-label': 'Main' },
           h('h2', { class: 'box-title' }, 'Menu'),
           h('ul', { class: 'navlist' },
@@ -39,7 +58,8 @@
           h('ul', { class: 'navlist' }, groups.map((g) => link('#/group/' + g.slug, g.name, h('span', { class: 'count' }, memberCount(g)))))) : null,
         h('nav', { class: 'box', 'aria-label': 'Categories' },
           h('h2', { class: 'box-title' }, 'Categories'),
-          h('ul', { class: 'navlist' }, cats.map((c) => link('#/category/' + c.slug, c.name, h('span', { class: 'count' }, counts[c.id] || 0)))))
+          h('ul', { class: 'navlist' }, cats.map((c) => link('#/category/' + c.slug, c.name, h('span', { class: 'count' }, counts[c.id] || 0))))),
+        about.disclaimer()
       ].filter(Boolean);
     },
 

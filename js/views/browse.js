@@ -53,7 +53,12 @@
     },
 
     async pages() { return profiles('page', 'Pages', 'No pages yet.'); },
-    async people() { return profiles('person', 'People', 'No people yet.'); }
+    async people() { return profiles('person', 'People', 'No people yet.'); },
+
+    async about() {
+      const a = FB.sidebar.about;
+      return ['About Us', h('div', { class: 'about-page' }, a.site(), a.intro(), a.disclaimer())];
+    }
   };
 
   async function profiles(kind, title, empty) {

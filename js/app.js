@@ -12,7 +12,7 @@
     [/^\/category\/([^/]+)$/, (a) => FB.views.category(a)],
     [/^\/group\/([^/]+)$/, (a) => FB.views.group(a)],
     [/^\/tag\/(.+)$/, (a) => FB.views.tag(a)],
-    [/^\/(groups|categories|activity|tags|pages|people)$/, (a) => FB.views.browse(a)],
+    [/^\/(groups|categories|activity|tags|pages|people|about)$/, (a) => FB.views.browse(a)],
     [/^\/post\/([^/]+)$/, (a) => FB.views.post(a)],
     [/^\/search\/(.*)$/, (a) => FB.views.search(a)],
     [/^\/login$/, () => FB.views.login()],

@@ -36,6 +36,8 @@
 }
 .topnav a.nav-icon { padding: 0; }
 .nav-icon:hover, .nav-menu.open > .nav-icon { background: #4b67a1; }
+.topnav .phone-only { display: none; }
+@media (max-width: 620px) { .topnav .phone-only { display: flex; } }
 .nav-icon svg { width: 20px; height: 20px; }
 .nav-menu { position: relative; }
 .nav-sub {
