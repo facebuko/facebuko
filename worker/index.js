@@ -123,6 +123,46 @@ async function sharePage(request, env, rawId) {
   });
 }
 
+// /u/<handle>: the profile page's preview, read from profile_previews (people are sent on to the profile in the app).
+async function profilePage(request, env, rawHandle) {
+  const handle = String(rawHandle || '');
+  if (!/^[\w.-]{1,60}$/.test(handle) || !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return home();
+  const api = env.SUPABASE_URL.replace(/\/+$/, '');
+  let row = null;
+  try {
+    row = (await rest(env, 'profile_previews?select=handle,title,description,image_path,updated_at&handle=ilike.' + encodeURIComponent(handle)))[0] || null;
+  } catch (e) { /* treated as "no preview" */ }
+  if (!row) return home();
+  const base = baseUrl(request, env);
+  const url = base + '/u/' + encodeURIComponent(row.handle);
+  const target = '/#/profile/' + encodeURIComponent(row.handle);
+  const image = api + '/storage/v1/object/public/og/' + encodeURIComponent(row.image_path) + '?v=' + Date.parse(row.updated_at);
+  const meta = [
+    ['property', 'og:site_name', 'Facebuko'], ['property', 'og:type', 'profile'], ['property', 'og:title', row.title],
+    ['property', 'og:description', row.description], ['property', 'og:url', url],
+    ['property', 'og:image', image], ['property', 'og:image:type', 'image/jpeg'], ['property', 'og:image:width', '1200'], ['property', 'og:image:height', '630'],
+    ['name', 'twitter:card', 'summary_large_image'], ['name', 'twitter:title', row.title], ['name', 'twitter:description', row.description],
+    ['name', 'twitter:image', image], ['name', 'description', row.description],
+    ['name', 'robots', 'index,follow,max-image-preview:large']
+  ].map(([k, n, v]) => '<meta ' + k + '="' + n + '" content="' + esc(v) + '">').join('\n');
+  const human = !BOTS.test(request.headers.get('User-Agent') || '');
+  const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+  const redirect = human ? '<script nonce="' + nonce + '">location.replace(' + JSON.stringify(target).replace(/</g, '\\u003c') + ')</script>' : '';
+  const html = '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n' +
+    '<title>' + esc(row.title) + '</title>\n<link rel="canonical" href="' + esc(url) + '">\n' + meta + '\n</head><body>\n' +
+    '<main><h1>' + esc(row.title) + '</h1>\n<img src="' + esc(image) + '" width="1200" height="630" alt="' + esc('Preview of ' + row.title) + '">\n<p>' + esc(row.description) + '</p>\n' +
+    '<p><a href="' + esc(target) + '">Open this profile on Facebuko</a></p></main>\n' + redirect + '\n</body></html>';
+  return new Response(request.method === 'HEAD' ? null : html, {
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'public, max-age=300',
+      Vary: 'User-Agent',
+      'Content-Security-Policy': "default-src 'none'; img-src " + api + "; script-src 'nonce-" + nonce + "'",
+      'X-Content-Type-Options': 'nosniff'
+    }
+  });
+}
+
 // Every crawler is welcome; the sitemap is how they find the posts (the feed itself is rendered by JavaScript).
 function robots(request, env) {
   const base = baseUrl(request, env);
@@ -153,6 +193,8 @@ export default {
     if (request.method === 'GET' || request.method === 'HEAD') {
       const share = pathname.match(/^\/p\/([^/]+)\/?$/);
       if (share) return sharePage(request, env, share[1]);
+      const prof = pathname.match(/^\/u\/([^/]+)\/?$/);
+      if (prof) return profilePage(request, env, decodeURIComponent(prof[1]));
       if (pathname === '/robots.txt') return robots(request, env);
       if (pathname === '/sitemap.xml') return sitemap(request, env);
     }

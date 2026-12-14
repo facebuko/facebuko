@@ -1,6 +1,7 @@
 /* Images for sharing a post, drawn on a canvas (nothing is uploaded anywhere):
  *   ui.shareImages.story(post) -> Blob   a 1080x1920 (9:16) PNG for Facebook and Instagram Stories
  *   ui.shareImages.cover(post) -> { blob, url }   a 1200x630 link-preview cover that follows the author's cover photo
+ *   ui.shareImages.profileStory(profile, stats) / profileCover(profile): the same two images for a profile page
  * Story rules (Meta): 9:16 at 1080x1920, and the top and bottom 14% (about 250 px) are left free of text because
  * the app draws its own controls there. The whole comment thread is drawn; type shrinks to fit, and only when it
  * cannot fit at the smallest size are the last comments replaced by a "+N more comments" line. */
@@ -335,5 +336,162 @@
     return { blob, url: canvas.toDataURL('image/jpeg', 0.85) };
   }
 
-  ui.shareImages = { story, cover, STORY };
+  const monthYear = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const profileFacts = (profile) => [
+    FB.KINDS[profile.kind],
+    profile.location ? 'Lives in ' + profile.location : '',
+    profile.website ? profile.website.replace(/^https?:\/\//, '').replace(/\/$/, '') : '',
+    profile.created_at ? 'Joined ' + monthYear(profile.created_at) : ''
+  ].filter(Boolean);
+  const profileText = (profile) => profile.tagline || FB.markup.plain(profile.bio || '', 200) || FB.KINDS[profile.kind] + ' on Facebuko';
+
+  /* ---------------- profile link cover: 1200 x 630 ---------------- */
+  async function profileCover(profile) {
+    const W = 1200;
+    const H = 630;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    const [coverImg, avatarImg] = await Promise.all([load(ui.coverOf(profile)), load(ui.photoOf(profile))]);
+    paintCover(ctx, 0, 0, W, H, profile, coverImg);
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, 'rgba(0, 0, 0, .2)');
+    g.addColorStop(1, 'rgba(0, 0, 0, .72)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = 'bold 34px ' + FONT;
+    ctx.fillStyle = 'rgba(255, 255, 255, .9)';
+    ctx.fillText('facebuko', 60, 78);
+
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(54, 254, 164, 164);
+    paintAvatar(ctx, 60, 260, 152, profile, avatarImg);
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, .5)';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 56px ' + FONT;
+    ctx.fillText(profile.display_name, 246, 332);
+    ctx.font = '30px ' + FONT;
+    ctx.fillText('@' + profile.handle + ' \u00b7 ' + FB.KINDS[profile.kind], 246, 376);
+    para(ctx, profileText(profile), 34, 'normal', '#fff', W - 120, 2).draw(ctx, 60, 440);
+    ctx.restore();
+    const blob = await toBlob(canvas, 'image/jpeg', 0.88);
+    return { blob, url: canvas.toDataURL('image/jpeg', 0.85) };
+  }
+
+  /* ---------------- profile Story: 1080 x 1920 ----------------
+   * The profile card (name, tagline, bio, facts and the stat tiles) on the profile's cover, inside the safe zone. */
+  async function profileStory(profile, stats) {
+    const [coverImg, avatarImg] = await Promise.all([load(ui.coverOf(profile)), load(ui.photoOf(profile))]);
+    const canvas = document.createElement('canvas');
+    canvas.width = STORY.w;
+    canvas.height = STORY.h;
+    const ctx = canvas.getContext('2d');
+    const avail = STORY.h - STORY.safe * 2;
+    const CARD_X = 60;
+    const CARD_W = STORY.w - CARD_X * 2;
+    const PAD = 36;
+    const INNER = CARD_W - PAD * 2;
+    const tiles = (ui.profileTiles || []).map((t) => ({ n: stats ? stats[t[0]] || 0 : 0, label: ui.tileLabel(t, stats || {}) }));
+
+    const plan = (s, capLines) => {
+      const items = [{
+        h: 110,
+        draw(c, x, y) {
+          c.fillStyle = '#fff';
+          c.fillRect(x - 3, y - 3, 116, 116);
+          c.strokeStyle = '#d8dfea';
+          c.lineWidth = 2;
+          c.strokeRect(x - 3, y - 3, 116, 116);
+          paintAvatar(c, x, y, 110, profile, avatarImg);
+          c.textAlign = 'left';
+          c.textBaseline = 'alphabetic';
+          c.font = 'bold 38px ' + FONT;
+          c.fillStyle = '#3b5998';
+          c.fillText(profile.display_name, x + 136, y + 48);
+          c.font = '26px ' + FONT;
+          c.fillStyle = '#808080';
+          c.fillText('@' + profile.handle, x + 136, y + 88);
+        }
+      }];
+      if (profile.tagline) items.push(para(ctx, profile.tagline, Math.round(40 * s), 'bold', '#222', INNER, capLines));
+      if (profile.bio) items.push(para(ctx, FB.markup.plain(profile.bio, 0), Math.round(34 * s), 'normal', '#333', INNER, capLines));
+      items.push(para(ctx, profileFacts(profile).join('\n'), Math.round(30 * s), 'normal', '#555', INNER));
+      if (tiles.length) {
+        const cols = 3;
+        const gapT = 14;
+        const tw = Math.floor((INNER - gapT * (cols - 1)) / cols);
+        const th = Math.round(120 * s);
+        const rows = Math.ceil(tiles.length / cols);
+        items.push({
+          h: rows * th + (rows - 1) * gapT,
+          draw(c, x, y) {
+            tiles.forEach((t, i) => {
+              const tx = x + (i % cols) * (tw + gapT);
+              const ty = y + Math.floor(i / cols) * (th + gapT);
+              c.fillStyle = '#edeff4';
+              c.fillRect(tx, ty, tw, th);
+              c.strokeStyle = '#d8dfea';
+              c.lineWidth = 2;
+              c.strokeRect(tx, ty, tw, th);
+              c.textAlign = 'left';
+              c.textBaseline = 'alphabetic';
+              c.fillStyle = '#3b5998';
+              c.font = 'bold ' + Math.round(44 * s) + 'px ' + FONT;
+              c.fillText(String(t.n), tx + 16, ty + Math.round(52 * s));
+              c.fillStyle = '#808080';
+              c.font = Math.round(24 * s) + 'px ' + FONT;
+              c.fillText(t.label, tx + 16, ty + Math.round(92 * s));
+            });
+          }
+        });
+      }
+      items.push({
+        h: Math.round(30 * s),
+        draw(c, x, y) {
+          c.save();
+          c.font = 'bold ' + Math.round(26 * s) + 'px ' + FONT;
+          c.fillStyle = '#3b5998';
+          c.textAlign = 'center';
+          c.textBaseline = 'top';
+          c.fillText('Visit: facebuko.com for more.', x + INNER / 2, y);
+          c.restore();
+        }
+      });
+      const gap = Math.round(24 * s);
+      return { items, gap, h: PAD * 2 + items.reduce((n, i) => n + i.h, 0) + gap * (items.length - 1) };
+    };
+
+    let p = null;
+    for (const s of [1, 0.9, 0.8, 0.7, 0.6, 0.5]) {
+      p = plan(s, 0);
+      if (p.h <= avail) break;
+    }
+    if (p.h > avail) p = plan(0.5, 10); // a very long bio is cut to fit
+
+    paintCover(ctx, 0, 0, STORY.w, STORY.h, profile, coverImg);
+    ctx.fillStyle = 'rgba(0, 0, 0, .45)';
+    ctx.fillRect(0, 0, STORY.w, STORY.h);
+    const top = STORY.safe + Math.max(0, Math.round((avail - p.h) / 2));
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, .35)';
+    ctx.shadowBlur = 40;
+    ctx.fillStyle = '#fff';
+    roundRect(ctx, CARD_X, top, CARD_W, Math.min(p.h, avail), 28);
+    ctx.fill();
+    ctx.restore();
+    let y = top + PAD;
+    p.items.forEach((item) => {
+      item.draw(ctx, CARD_X + PAD, y);
+      y += item.h + p.gap;
+    });
+    return toBlob(canvas, 'image/png');
+  }
+
+  ui.shareImages = { story, cover, profileStory, profileCover, STORY };
 })();

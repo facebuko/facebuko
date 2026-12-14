@@ -336,7 +336,17 @@
     shareStat.addEventListener('click', () => ui.sharePost(post, { onShared: paint }));
     card.addEventListener('fb:view', async () => { const s = await api.track(post, 'view'); if (s) paint(s); });
     if (viewObserver) viewObserver.observe(card);
-    const statsRow = h('p', { class: 'post-stats' }, hahaStat, shareStat);
+    const commentN = h('span', { class: 'stat-n' }, fmtCount(post.comments.length) || 'Comment');
+    const commentStat = h('button', { type: 'button', class: 'stat stat-btn', title: post.comments.length ? FB.plural(post.comments.length, 'comment') : 'Comment on this post' }, h('span', { class: 'icon-comment', 'aria-hidden': 'true' }), commentN);
+    commentStat.addEventListener('click', () => {
+      if (!state.expanded) {
+        state.expanded = true;
+        return rerender();
+      }
+      const ta = card.querySelector('.comments > .comment-form textarea');
+      if (ta) ta.focus();
+    });
+    const statsRow = h('p', { class: 'post-stats' }, hahaStat, commentStat, shareStat);
 
     const mine = post.author_id === me.id;
     const deleteBtn = mine ? h('button', { type: 'button', class: 'linkbtn' }, 'Delete') : null;
@@ -436,7 +446,6 @@
       { class: 'comments', 'aria-label': 'Comments' },
       likeLine,
       statsRow,
-      total ? h('p', { class: 'comment-count' }, FB.plural(total, 'comment')) : null,
       moreBtn,
       visible.length ? h('ol', { class: 'comment-list' }, visible.map((c) => commentItem(c, false))) : null,
       canAct ? commentForm({ post, parentId: null, onDone: async () => { state.expanded = true; await refresh(); } }) : null

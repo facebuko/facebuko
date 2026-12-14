@@ -169,4 +169,119 @@
     dialog.showModal();
     copy.focus();
   };
+
+  // Share a person's or page's profile: the same dialog. The link is /u/<handle> when there is a preview page.
+  ui.shareProfile = function (profile) {
+    const attached = hasPreviewPage();
+    const url = attached ? location.origin + '/u/' + encodeURIComponent(profile.handle) : location.href.split('#')[0] + '#/profile/' + profile.handle;
+    const text = profile.display_name + ' on Facebuko' + (profile.tagline ? ': ' + profile.tagline : '');
+    const fileBase = 'facebuko-' + profile.handle;
+    const q = encodeURIComponent;
+
+    const dialog = h('dialog', { class: 'share-dialog', 'aria-labelledby': 'share-title' });
+    const close = h('button', { type: 'button', class: 'share-close', 'aria-label': 'Close' }, '\u00d7');
+    const field = h('input', { type: 'text', readonly: true, value: url, 'aria-label': 'Link to this profile' });
+    const copy = h('button', { type: 'button', class: 'btn btn-primary' }, 'Copy link');
+    const status = h('p', { class: 'share-status', role: 'status' });
+    const say = (...parts) => status.replaceChildren(...parts.flat().filter((x) => x !== null && x !== undefined && x !== ''));
+
+    let coverBlob = null;
+    const coverImg = h('img', { class: 'share-cover-img', alt: 'Link preview', width: 1200, height: 630 });
+    const coverSave = attached ? null : h('button', { type: 'button', class: 'btn btn-small', disabled: true }, 'Save cover image');
+    const coverNote = h('p', { class: 'meta' }, attached ? 'Link preview, saved with the link.'
+      : 'Cover for the link (1200 \u00d7 630). Messenger, Threads and X cannot read a preview from this link, so attach this image to the post.');
+    const coverBox = h('div', { class: 'share-cover', hidden: true }, coverImg, coverNote, coverSave);
+    if (coverSave) coverSave.addEventListener('click', () => coverBlob && download(coverBlob, fileBase + '-cover.jpg'));
+    ui.shareImages.profileCover(profile).then(async ({ blob, url: dataUrl }) => {
+      coverBlob = blob;
+      coverImg.src = dataUrl;
+      coverBox.hidden = false;
+      if (coverSave) coverSave.disabled = false;
+      else if (FB.api.canPublishCover() && !(await FB.api.publishProfileCover(profile))) coverNote.textContent = 'The link preview could not be saved; the link still works.';
+    }, () => { /* no cover: the link still works */ });
+
+    // Stories show the profile's stats, so they are drawn once the counts are known.
+    const storyReady = FB.api.profileStats(profile.id).catch(() => null)
+      .then((stats) => ui.shareImages.profileStory(profile, stats))
+      .then((blob) => ({ blob, file: new File([blob], fileBase + '-story.png', { type: 'image/png' }) }));
+    storyReady.catch(() => { /* reported when a Story button is used */ });
+    async function shareStory(btn, where, help) {
+      btn.disabled = true;
+      try {
+        const { blob, file } = await storyReady;
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ files: [file], title: profile.display_name + ' on Facebuko' });
+            return say('Choose ' + where + ' in the share sheet.');
+          } catch (e) {
+            if (e && e.name === 'AbortError') return say('');
+          }
+        }
+        download(blob, file.name);
+        say('Saved ' + file.name + ' (1080 \u00d7 1920). ', help);
+      } catch (err) {
+        say(err.message || 'The story image could not be created.');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    let timer = null;
+    copy.addEventListener('click', async () => {
+      const ok = await copyText(url, field);
+      say(ok ? 'Link copied.' : 'Press Ctrl+C to copy the link.');
+      copy.textContent = ok ? 'Copied' : 'Copy link';
+      if (!ok) field.select();
+      clearTimeout(timer);
+      timer = setTimeout(() => { copy.textContent = 'Copy link'; }, 2500);
+    });
+    field.addEventListener('focus', () => field.select());
+    close.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+    dialog.addEventListener('close', () => { clearTimeout(timer); dialog.remove(); });
+
+    function messenger() {
+      if (isPhone()) {
+        location.href = 'fb-messenger://share/?link=' + q(url);
+        status.textContent = 'Opening Messenger\u2026';
+        return;
+      }
+      const appId = FB.config.facebookAppId;
+      if (appId) return open('https://www.facebook.com/dialog/send?app_id=' + q(appId) + '&link=' + q(url) + '&redirect_uri=' + q('https://www.facebook.com/'));
+      copyText(url, field).then((ok) => {
+        open('https://www.messenger.com/');
+        status.textContent = ok ? 'Link copied. Paste it into a Messenger chat.' : 'Copy the link above and paste it into a Messenger chat.';
+      });
+    }
+
+    const fbStories = h('a', { href: 'https://www.facebook.com/stories/create', target: '_blank', rel: 'noopener noreferrer' }, 'Open Facebook Stories');
+    const targets = [
+      { label: 'Facebook Post', cls: 'fb', run: () => { open('https://www.facebook.com/sharer/sharer.php?u=' + q(url)); if (!attached) say('Facebook cannot read a preview from this link; use the cover image below.'); } },
+      { label: 'Facebook Story', cls: 'fb', run: (b) => shareStory(b, 'Facebook (Story)', ['Open Facebook \u2192 Create story and pick the image. ', fbStories]) },
+      { label: 'Instagram Story', cls: 'ig', run: (b) => shareStory(b, 'Instagram (Story)', 'Open Instagram \u2192 + \u2192 Story and pick the image.') },
+      { label: 'Messenger', cls: 'ms', run: messenger },
+      { label: 'Threads', cls: 'th', run: () => { open('https://www.threads.net/intent/post?text=' + q(text) + '&url=' + q(url)); if (!attached) say('Attach the cover image to your Threads post.'); } },
+      { label: 'X', cls: 'x', run: () => { open('https://twitter.com/intent/tweet?text=' + q(text) + '&url=' + q(url)); if (!attached) say('Attach the cover image to your post on X.'); } }
+    ];
+    const list = h('ul', { class: 'share-targets' }, targets.map((t) => {
+      const b = h('button', { type: 'button', class: 'share-target' }, h('span', { class: 'share-mark share-' + t.cls, 'aria-hidden': 'true' }), h('span', null, t.label));
+      b.addEventListener('click', () => t.run(b));
+      return h('li', null, b);
+    }));
+
+    dialog.append(
+      h('div', { class: 'share-grip', 'aria-hidden': 'true' }),
+      h('header', { class: 'share-head' }, h('h2', { id: 'share-title' }, 'Share'), close),
+      h('div', { class: 'share-preview' }, ui.avatar(profile, 'xs'),
+        h('div', null, h('strong', null, profile.display_name), h('p', { class: 'meta' }, profile.tagline || '@' + profile.handle))),
+      h('div', { class: 'share-link' }, field, copy),
+      h('p', { class: 'share-sub' }, 'Share to'),
+      list,
+      status,
+      coverBox
+    );
+    document.body.append(dialog);
+    dialog.showModal();
+    copy.focus();
+  };
 })();

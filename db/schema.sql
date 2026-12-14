@@ -236,6 +236,25 @@ create policy "og admin insert" on storage.objects for insert to authenticated w
 create policy "og admin update" on storage.objects for update to authenticated using (bucket_id = 'og' and public.is_admin()) with check (bucket_id = 'og' and public.is_admin());
 create policy "og admin delete" on storage.objects for delete to authenticated using (bucket_id = 'og' and public.is_admin());
 
+-- The same for a profile page: /u/<handle>, cover stored as profile-<profile id>.jpg in the "og" bucket.
+create table profile_previews (
+  profile_id  uuid primary key references profiles (id) on delete cascade,
+  handle      text not null,
+  title       text not null,
+  description text not null,
+  image_path  text not null,
+  updated_at  timestamptz not null default now()
+);
+
+alter table profile_previews enable row level security;
+create unique index profile_previews_handle_key on profile_previews (handle);
+create policy "public read" on profile_previews for select to anon, authenticated using (true);
+create policy "admin insert" on profile_previews for insert to authenticated with check (is_admin());
+create policy "admin update" on profile_previews for update to authenticated using (is_admin()) with check (is_admin());
+create policy "admin delete" on profile_previews for delete to authenticated using (is_admin());
+grant select on profile_previews to anon, authenticated;
+grant insert, update, delete on profile_previews to authenticated;
+
 -- Views, Hahas and shares from visitors who are not signed in: the browser sends a random visitor id to track_post(),
 -- which de-duplicates (one view and one share per visitor per post per day, one Haha per visitor) and bumps the counters.
 create table post_visitors (

@@ -273,6 +273,20 @@
   };
   api.publishCover = publishCover;
 
+  // Link preview of a profile page (/u/<handle>), built the same way as a post's.
+  api.publishProfileCover = async function (profile) {
+    if (!hasPreviewStore() || !profile || !FB.ui || !FB.ui.shareImages) return false;
+    try {
+      const { blob } = await FB.ui.shareImages.profileCover(profile);
+      if (FB.remote) await FB.remote.putBlob('og/profile-' + profile.id, blob);
+      else await db.saveProfilePreview({ profile_id: profile.id, handle: profile.handle, title: profile.display_name + ' (@' + profile.handle + ') on Facebuko', description: describe(profile.tagline ? profile.tagline + '. ' + (profile.bio || '') : profile.bio) || FB.KINDS[profile.kind] + ' on Facebuko.' }, blob);
+      return true;
+    } catch (e) {
+      console.warn('Could not save the profile link preview:', e.message);
+      return false;
+    }
+  };
+
   // Builds the preview of every published post (existing posts included) and gives each post its SEO title and slug.
   api.publishAllCovers = async function (onProgress) {
     requireAdmin();

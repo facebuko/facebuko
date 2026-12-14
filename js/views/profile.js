@@ -11,6 +11,8 @@
   // [stat, singular label, plural label]: a count of exactly 1 is singular, anything else (0, 2, ...) plural.
   const TILES = [['posts', 'Post', 'Posts'], ['comments', 'Comment', 'Comments'], ['likesReceived', 'Like received', 'Likes received'], ['likesGiven', 'Like given', 'Likes given'], ['pokesReceived', 'Poke received', 'Pokes received']];
   const tileLabel = ([key, one, many], stats) => (stats[key] === 1 ? one : many);
+  ui.profileTiles = TILES;
+  ui.tileLabel = tileLabel;
   const monthYear = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const monthKey = (iso) => {
     const d = new Date(iso);
@@ -248,6 +250,8 @@
       }
     };
 
+    const shareBtn = h('button', { type: 'button', class: 'btn btn-share', title: 'Share ' + profile.display_name }, h('span', { class: 'icon-share', 'aria-hidden': 'true' }), 'Share');
+    shareBtn.addEventListener('click', () => ui.shareProfile(profile));
     const pokeBtn = h('button', { type: 'button', class: 'btn btn-poke' }, h('span', { class: 'icon-poke', 'aria-hidden': 'true' }), 'Poke');
     const paintPoke = () => {
       const done = api.pokedToday(profile.id);
@@ -281,6 +285,7 @@
             h('a', { class: 'btn', href: base, 'aria-current': activityTab ? null : 'page' }, 'Timeline'),
             h('a', { class: 'btn', href: base + '/activity', 'aria-current': activityTab ? 'page' : null }, 'Activity'),
                         pokeBtn,
+            shareBtn,
             FB.auth.isAdmin() ? h('a', { class: 'btn', href: '#/admin/profiles/' + profile.id }, 'Edit Profile') : null))),
       h('div', { class: 'tl-info' }, ui.avatar(profile, 'xl'), tiles),
       h('div', { class: 'tl-about' },

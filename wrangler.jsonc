@@ -5,7 +5,7 @@
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
-    "run_worker_first": ["/p/*", "/robots.txt", "/sitemap.xml"]
+    "run_worker_first": ["/p/*", "/u/*", "/robots.txt", "/sitemap.xml"]
   },
   // Public values only: the Supabase project URL and its anon (publishable) key. Never put the service_role key here.
   "vars": {

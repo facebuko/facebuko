@@ -163,6 +163,12 @@
       if (up.error) throw new Error(up.error.message);
       unwrap(await this.sb.from('post_previews').upsert({ post_id, author_handle, slug, title, description, image_path, updated_at: new Date().toISOString() }, { onConflict: 'post_id' }));
     }
+    async saveProfilePreview({ profile_id, handle, title, description }, blob) {
+      const image_path = 'profile-' + profile_id + '.jpg';
+      const up = await this.sb.storage.from('og').upload(image_path, blob, { upsert: true, contentType: 'image/jpeg', cacheControl: '300' });
+      if (up.error) throw new Error(up.error.message);
+      unwrap(await this.sb.from('profile_previews').upsert({ profile_id, handle, title, description, image_path, updated_at: new Date().toISOString() }, { onConflict: 'profile_id' }));
+    }
     async deletePreview(post_id) {
       await this.sb.storage.from('og').remove([post_id + '.jpg']);
       unwrap(await this.sb.from('post_previews').delete().eq('post_id', post_id));
