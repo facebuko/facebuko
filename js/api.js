@@ -287,6 +287,17 @@
     }
   };
 
+  api.publishAllProfileCovers = async function (onProgress) {
+    requireAdmin();
+    const profiles = await db.listProfiles();
+    let done = 0;
+    for (const p of profiles) {
+      if (await api.publishProfileCover(p)) done++;
+      if (onProgress) onProgress(done, profiles.length);
+    }
+    return { done, total: profiles.length };
+  };
+
   // Builds the preview of every published post (existing posts included) and gives each post its SEO title and slug.
   api.publishAllCovers = async function (onProgress) {
     requireAdmin();

@@ -362,6 +362,7 @@
           }
         }
         await api.refreshDirectory();
+        api.publishProfileCover(saved); // keeps /u/<handle> in step with the profile; the link works without it
         ui.flash(existing ? 'Profile updated.' : 'Profile created.');
         FB.app.renderAll();
         go('#/profile/' + saved.handle);
@@ -526,11 +527,18 @@
       ui.flash('Saved ' + r.done + ' of ' + r.total + ' link previews.');
     }));
 
+    const profilePreviewBtn = h('button', { type: 'button', class: 'btn' }, 'Create link previews for all profiles');
+    profilePreviewBtn.addEventListener('click', () => run(profilePreviewBtn, async () => {
+      const r = await api.publishAllProfileCovers((n, total) => ui.flash('Profile previews ' + n + '/' + total + '\u2026'));
+      ui.flash('Saved ' + r.done + ' of ' + r.total + ' profile previews.');
+    }));
+
     return h('div', null,
       h('dl', { class: 'info data-info' },
         h('dt', null, 'Backend'), h('dd', null, FB.db.name() + (local && !FB.db.persistent ? ' \u2014 storage unavailable, changes last until you close the tab' : '')),
         Object.entries(counts).map(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
       FB.api.canPublishCover() ? h('p', null, previewBtn, ' ', h('span', { class: 'meta' }, 'Posts get a preview automatically when published; this builds it for the ones that already exist.')) : null,
+      FB.api.canPublishCover() ? h('p', null, profilePreviewBtn, ' ', h('span', { class: 'meta' }, 'Builds the /u/<handle> preview of every person and page (run once after migration 024).')) : null,
       local
         ? h('div', null,
             h('p', null, addBtn, ' ', h('span', { class: 'meta' }, 'Keeps your data and adds the sample posts, check-ins, friend-adds, comments and likes. Safe to run twice.')),
