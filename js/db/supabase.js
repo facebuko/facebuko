@@ -19,7 +19,7 @@
   const IMPORT_COLUMNS = {
     profiles: { id: null, handle: null, display_name: null, kind: 'person', tagline: null, bio: null, location: null, website: null, avatar_class: 1, cover_class: 1, photo: null, photo_source: null, cover: null,     cover_source: null, pokes: 0, created_at: now },
     categories: { id: null, slug: null, name: null, created_at: now },
-    groups: { id: null, slug: null, name: null, tagline: null, bio: null, location: null, avatar_class: 1, cover_class: 1, created_at: now },
+    groups: { id: null, slug: null, name: null, tagline: null, bio: null, location: null, avatar_class: 1, cover_class: 1, photo: null, photo_source: null, cover: null, cover_source: null, created_at: now },
     group_members: { id: (r) => FB.uuid(), group_id: null, profile_id: null, created_at: now },
     posts: { id: null, author_id: null, category_id: null, category_ids: (r) => (r.category_id ? [r.category_id] : []), title: null, seo_title: null, slug: null, body: '', tags: () => [], kind: 'status', media: () => ({}), mentions: () => [], views: 0, shares: 0, visitor_likes: 0, hahas: 0, created_at: now, updated_at: (r) => r.created_at || now() },
     comments: { id: null, post_id: null, author_id: null, parent_id: null, body: '', gif_url: '', gif_alt: '', image_url: '', image_source: '', created_at: now },

@@ -340,7 +340,7 @@
   const monthYear = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   // Groups are drawn with the profile images: asProfile() gives a group the fields they read.
   const kindLabel = (p) => (p.kind === 'group' ? 'Group' : FB.KINDS[p.kind]);
-  const asProfile = (g) => ({ display_name: g.name, handle: g.slug, tagline: g.tagline, bio: g.bio, location: g.location, avatar_class: g.avatar_class, cover_class: g.cover_class, created_at: g.created_at, kind: 'group' });
+  const asProfile = (g) => ({ display_name: g.name, handle: g.slug, tagline: g.tagline, bio: g.bio, location: g.location, avatar_class: g.avatar_class, cover_class: g.cover_class, photo: g.photo, cover: g.cover, created_at: g.created_at, kind: 'group' });
   const profileFacts = (profile) => [
     kindLabel(profile),
     profile.location ? (profile.kind === 'group' ? 'Based in ' : 'Lives in ') + profile.location : '',

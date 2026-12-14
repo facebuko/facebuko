@@ -42,6 +42,10 @@ create table groups (
   location     text,
   avatar_class smallint not null default 1 check (avatar_class between 1 and 8),
   cover_class  smallint not null default 1 check (cover_class between 1 and 8),
+  photo        text check (photo is null or photo ~ '^data:image/(png|jpeg|webp|gif);'),
+  photo_source text,
+  cover        text check (cover is null or cover ~ '^data:image/(png|jpeg|webp|gif);'),
+  cover_source text,
   created_at   timestamptz not null default now()
 );
 

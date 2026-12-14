@@ -295,6 +295,31 @@
           h('input', { type: 'radio', name, value: n, checked: n === Number(current) }),
           h('span', { class: `swatch-box ${cls}${n}` }, n))));
 
+  // Photos are cropped to a square JPEG and stored with the record (data URLs). Used by the profile and group forms.
+  // The photo (256px square) is the avatar; the optional cover photo (960x315) is the banner on the page.
+  const photoPicker = (p, key, side, noneText) => {
+    const state = { value: key === 'photo' ? (ui.photoOf(p) ? p.photo : '') : (ui.coverOf(p) ? p.cover : '') };
+    const preview = h('span', { class: 'photo-preview' });
+    const paint = () => preview.replaceChildren(state.value
+      ? (key === 'photo' ? ui.avatar({ ...p, photo: state.value, display_name: p.display_name || p.name || 'Preview' }, 'lg') : h('img', { class: 'cover-preview', src: state.value, alt: 'Cover photo preview' }))
+      : h('span', { class: 'meta' }, noneText));
+    paint();
+    const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', id: FB.nextId('f') });
+    file.addEventListener('change', async () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      try {
+        state.value = key === 'photo' ? await ui.squareImage(f, side) : await ui.coverImage(f, 960, 315);
+        paint();
+      } catch (err) {
+        ui.flash(err.message, 'error');
+      }
+    });
+    const remove = h('button', { type: 'button', class: 'btn btn-small' }, 'Remove');
+    remove.addEventListener('click', () => { state.value = ''; file.value = ''; paint(); });
+    return { state, file, preview, remove };
+  };
+
   async function profileForm(id) {
     const existing = id === 'new' ? null : api.ctx.profiles.get(id);
     if (id !== 'new' && !existing) return ui.empty('That profile does not exist.');
@@ -302,32 +327,8 @@
 
     const save = h('button', { type: 'submit', class: 'btn btn-primary' }, existing ? 'Save changes' : 'Create profile');
 
-    // Photos are cropped to a square JPEG and stored with the profile (data URLs).
-    // The profile photo (256px square) is the avatar; the optional cover photo (960x315) is the banner on the profile page.
-    const picker = (key, side, noneText) => {
-      const state = { value: key === 'photo' ? (ui.photoOf(p) ? p.photo : '') : (ui.coverOf(p) ? p.cover : '') };
-      const preview = h('span', { class: 'photo-preview' });
-      const paint = () => preview.replaceChildren(state.value
-        ? (key === 'photo' ? ui.avatar({ ...p, photo: state.value, display_name: p.display_name || 'Preview' }, 'lg') : h('img', { class: 'cover-preview', src: state.value, alt: 'Cover photo preview' }))
-        : h('span', { class: 'meta' }, noneText));
-      paint();
-      const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', id: FB.nextId('f') });
-      file.addEventListener('change', async () => {
-        const f = file.files && file.files[0];
-        if (!f) return;
-        try {
-          state.value = key === 'photo' ? await ui.squareImage(f, side) : await ui.coverImage(f, 960, 315);
-          paint();
-        } catch (err) {
-          ui.flash(err.message, 'error');
-        }
-      });
-      const remove = h('button', { type: 'button', class: 'btn btn-small' }, 'Remove');
-      remove.addEventListener('click', () => { state.value = ''; file.value = ''; paint(); });
-      return { state, file, preview, remove };
-    };
-    const photoPick = picker('photo', 256, 'No photo. The initials avatar is used.');
-    const coverPick = picker('cover', 0, 'No cover photo. The color pattern below is used.');
+    const photoPick = photoPicker(p, 'photo', 256, 'No photo. The initials avatar is used.');
+    const coverPick = photoPicker(p, 'cover', 0, 'No cover photo. The color pattern below is used.');
     const form = h('form', { class: 'form' },
       field('Display name', input('display_name', p.display_name, { required: true })),
       field('Handle', input('handle', p.handle, { required: true, pattern: '[A-Za-z0-9_]{2,30}' }), 'Used in @mentions and the profile URL. Letters, numbers, underscore.'),
@@ -413,10 +414,18 @@
       list.map((p) => h('label', { class: 'member-check' }, h('input', { type: 'checkbox', name: 'members', value: p.id, checked: current.has(p.id) }), ' ', p.display_name, ' ', h('span', { class: 'meta' }, '@' + p.handle))));
     const all = sortedProfiles();
 
+    const photoPick = photoPicker(g, 'photo', 256, 'No photo. The initials avatar is used.');
+    const coverPick = photoPicker(g, 'cover', 0, 'No cover photo. The color pattern below is used.');
     const save = h('button', { type: 'submit', class: 'btn btn-primary' }, existing ? 'Save changes' : 'Create group');
     const form = h('form', { class: 'form' },
       field('Group name', input('name', g.name, { required: true, maxlength: 80 })),
       field('Address', input('slug', g.slug, { placeholder: 'created from the name' }), 'Used in the group URL (#/group/address).'),
+      field('Group photo', photoPick.file, 'Optional. The group\u2019s picture (avatar). Replaces the initials.'),
+      h('div', { class: 'field' }, photoPick.preview, ' ', photoPick.remove),
+      field('Photo source URL', input('photo_source', g.photo_source || '', { type: 'url', placeholder: 'https://' }), 'Where the photo came from (credit).'),
+      field('Cover photo', coverPick.file, 'Optional. The wide banner at the top of the group page (cropped to 960 x 315). Replaces the color pattern.'),
+      h('div', { class: 'field' }, coverPick.preview, ' ', coverPick.remove),
+      field('Cover photo source URL', input('cover_source', g.cover_source || '', { type: 'url', placeholder: 'https://' }), 'Where the cover photo came from (credit).'),
       field('Tagline', input('tagline', g.tagline)),
       field('About', text('bio', g.bio, 3)),
       field('Location', input('location', g.location)),
@@ -435,7 +444,9 @@
         const saved = await FB.db.saveGroup({
           ...(existing || {}),
           name: d.name.trim(), slug: d.slug, tagline: d.tagline.trim(), bio: d.bio.trim(), location: d.location.trim(),
-          avatar_class: Number(d.avatar_class), cover_class: Number(d.cover_class)
+          avatar_class: Number(d.avatar_class), cover_class: Number(d.cover_class),
+          photo: photoPick.state.value || null, photo_source: photoPick.state.value ? FB.media.citeLink(d.photo_source) || null : null,
+          cover: coverPick.state.value || null, cover_source: coverPick.state.value ? FB.media.citeLink(d.cover_source) || null : null
         });
         await api.refreshDirectory();
         await api.setGroupMembers(saved.id, fd.getAll('members'));

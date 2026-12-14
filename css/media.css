@@ -266,7 +266,8 @@
 
 /* ---------- group page: header, members, then a members' feed ---------- */
 .group-header { margin-bottom: 14px; border: 1px solid var(--line); background: #fff; }
-.group-cover { height: 130px; background-color: var(--blue-light); }
+.group-cover { position: relative; height: 130px; background-color: var(--blue-light); overflow: hidden; }
+.group-cover-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .group-id { display: flex; align-items: flex-end; gap: 12px; margin: -36px 14px 8px; }
 .group-id .avatar { border-radius: 4px; }
 .group-name { min-width: 0; padding-bottom: 2px; }

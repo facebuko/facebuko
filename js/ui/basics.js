@@ -25,9 +25,11 @@
   ui.profileLink = (profile, cls) => h('a', { class: cls || 'name', href: profileHref(profile) }, profile.display_name);
 
   // Groups are not profiles: a square avatar with the group's initials, linking to its feed.
-  ui.groupAvatar = (group, size) =>
-    h('a', { class: `avatar av-${group.avatar_class || 1} avatar-${size || 'md'}`, href: '#/group/' + group.slug, 'aria-label': group.name, title: group.name },
-      h('span', { 'aria-hidden': 'true' }, FB.initials(group.name)));
+  ui.groupAvatar = (group, size) => {
+    const photo = photoOf(group);
+    return h('a', { class: `avatar av-${group.avatar_class || 1} avatar-${size || 'md'}`, href: '#/group/' + group.slug, 'aria-label': group.name, title: group.name },
+      photo ? h('img', { src: photo, alt: '' }) : h('span', { 'aria-hidden': 'true' }, FB.initials(group.name)));
+  };
 
   // Reads an image file and returns a centered square JPEG data URL of `side` pixels.
   ui.squareImage = (file, side) =>
