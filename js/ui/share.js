@@ -141,15 +141,15 @@
 
     const fbStories = h('a', { href: 'https://www.facebook.com/stories/create', target: '_blank', rel: 'noopener noreferrer' }, 'Open Facebook Stories');
     const targets = [
-      { label: 'Facebook Post', mark: 'f', cls: 'fb', run: () => { open('https://www.facebook.com/sharer/sharer.php?u=' + q(url)); if (!attached) say('Facebook cannot read a preview from this link; use the cover image below.'); } },
-      { label: 'Facebook Story', mark: 'f', cls: 'fb', run: (b) => shareStory(b, 'Facebook (Story)', ['Open Facebook \u2192 Create story and pick the image. ', fbStories]) },
-      { label: 'Instagram Story', mark: 'ig', cls: 'ig', run: (b) => shareStory(b, 'Instagram (Story)', 'Open Instagram \u2192 + \u2192 Story and pick the image.') },
-      { label: 'Messenger', mark: 'm', cls: 'ms', run: messenger },
-      { label: 'Threads', mark: '@', cls: 'th', run: () => { open('https://www.threads.net/intent/post?text=' + q(text) + '&url=' + q(url)); if (!attached) say('Attach the cover image to your Threads post.'); } },
-      { label: 'X', mark: 'X', cls: 'x', run: () => { open('https://twitter.com/intent/tweet?text=' + q(text) + '&url=' + q(url)); if (!attached) say('Attach the cover image to your post on X.'); } }
+      { label: 'Facebook Post', cls: 'fb', run: () => { open('https://www.facebook.com/sharer/sharer.php?u=' + q(url)); if (!attached) say('Facebook cannot read a preview from this link; use the cover image below.'); } },
+      { label: 'Facebook Story', cls: 'fb', run: (b) => shareStory(b, 'Facebook (Story)', ['Open Facebook \u2192 Create story and pick the image. ', fbStories]) },
+      { label: 'Instagram Story', cls: 'ig', run: (b) => shareStory(b, 'Instagram (Story)', 'Open Instagram \u2192 + \u2192 Story and pick the image.') },
+      { label: 'Messenger', cls: 'ms', run: messenger },
+      { label: 'Threads', cls: 'th', run: () => { open('https://www.threads.net/intent/post?text=' + q(text) + '&url=' + q(url)); if (!attached) say('Attach the cover image to your Threads post.'); } },
+      { label: 'X', cls: 'x', run: () => { open('https://twitter.com/intent/tweet?text=' + q(text) + '&url=' + q(url)); if (!attached) say('Attach the cover image to your post on X.'); } }
     ];
     const list = h('ul', { class: 'share-targets' }, targets.map((t) => {
-      const b = h('button', { type: 'button', class: 'share-target' }, h('span', { class: 'share-mark share-' + t.cls, 'aria-hidden': 'true' }, t.mark), h('span', null, t.label));
+      const b = h('button', { type: 'button', class: 'share-target' }, h('span', { class: 'share-mark share-' + t.cls, 'aria-hidden': 'true' }), h('span', null, t.label));
       b.addEventListener('click', () => { countShare(); t.run(b); });
       return h('li', null, b);
     }));

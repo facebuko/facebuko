@@ -107,11 +107,13 @@
       // Posts a profile liked or commented on also belong on its timeline.
       let engaged = '';
       if (o.wallOf) {
-        const [likes, comments] = await Promise.all([
+        const [likes, comments, mentionedIn] = await Promise.all([
           this.sb.from('likes').select('target_id').eq('profile_id', o.wallOf).eq('target_type', 'post'),
-          this.sb.from('comments').select('post_id').eq('author_id', o.wallOf)
+          this.sb.from('comments').select('post_id').eq('author_id', o.wallOf),
+          o.wallHandle ? this.sb.from('comments').select('post_id, body').ilike('body', '%@' + o.wallHandle + '%') : Promise.resolve({ data: [] })
         ]);
-        const ids = [...new Set([...unwrap(likes).map((l) => l.target_id), ...unwrap(comments).map((c) => c.post_id)])];
+        const mentioned = o.wallHandle ? unwrap(mentionedIn).filter((c) => FB.mentions.handles(c.body).includes(o.wallHandle)) : [];
+        const ids = [...new Set([...unwrap(likes).map((l) => l.target_id), ...unwrap(comments).map((c) => c.post_id), ...mentioned.map((c) => c.post_id)])];
         if (ids.length) engaged = `,id.in.(${ids.join(',')})`;
       }
       return this._all('posts', (q) => {
@@ -119,7 +121,7 @@
         q = o.drafts === 'only' ? q.eq('media->>draft', 'true') : q.or('media->>draft.is.null,media->>draft.neq.true');
         if (o.authorId) q = q.eq('author_id', o.authorId);
         if (o.authorIds) q = q.in('author_id', o.authorIds);
-        if (o.wallOf) q = q.or(`author_id.eq.${o.wallOf},mentions.cs.{${o.wallOf}},and(kind.eq.wrote,media->>to_id.eq.${o.wallOf})${engaged}`);
+        if (o.wallOf) q = q.or(`author_id.eq.${o.wallOf},mentions.cs.{${o.wallOf}},and(kind.eq.wrote,media->>to_id.eq.${o.wallOf}),and(kind.eq.friend,media->>friend_id.eq.${o.wallOf})${engaged}`);
         if (o.categoryId) q = q.or(`category_id.eq.${o.categoryId},category_ids.cs.{${o.categoryId}}`);
         if (o.tag) q = q.contains('tags', [o.tag]);
         if (o.search) {

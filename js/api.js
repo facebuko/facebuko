@@ -123,6 +123,7 @@
       if (!q.authorIds.length) return [];
       delete q.groupSlug;
     }
+    if (q.wallOf) q.wallHandle = (ctx.profiles.get(q.wallOf) || {}).handle;
     return hydrate(await db.listPosts(q));
   };
 
@@ -163,7 +164,7 @@
   };
 
   // Dates of every post on an author's timeline (drives the timeline's year list).
-  api.postDates = async (profileId) => (await db.listPosts({ wallOf: profileId })).map((p) => p.created_at);
+  api.postDates = async (profileId) => (await db.listPosts({ wallOf: profileId, wallHandle: (ctx.profiles.get(profileId) || {}).handle })).map((p) => p.created_at);
 
   api.categoryCounts = () => db.categoryCounts();
   // For each category, the author of its newest post (shown as the category's picture on the phone pages).

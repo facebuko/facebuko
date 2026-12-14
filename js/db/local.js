@@ -289,9 +289,9 @@
         const d = this._d();
         const engaged = new Set([
           ...d.likes.filter((l) => l.profile_id === o.wallOf && l.target_type === 'post').map((l) => l.target_id),
-          ...d.comments.filter((c) => c.author_id === o.wallOf).map((c) => c.post_id)
+          ...d.comments.filter((c) => c.author_id === o.wallOf || (o.wallHandle && FB.mentions.handles(c.body).includes(o.wallHandle))).map((c) => c.post_id)
         ]);
-        rows = rows.filter((p) => p.author_id === o.wallOf || (p.kind === 'wrote' && p.media && p.media.to_id === o.wallOf) || (p.mentions || []).includes(o.wallOf) || engaged.has(p.id));
+        rows = rows.filter((p) => p.author_id === o.wallOf || (p.kind === 'wrote' && p.media && p.media.to_id === o.wallOf) || (p.kind === 'friend' && p.media && p.media.friend_id === o.wallOf) || (p.mentions || []).includes(o.wallOf) || engaged.has(p.id));
       }
       if (o.categoryId) rows = rows.filter((p) => p.category_id === o.categoryId || (p.category_ids || []).includes(o.categoryId));
       if (o.tag) rows = rows.filter((p) => (p.tags || []).includes(o.tag));
