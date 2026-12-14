@@ -314,29 +314,29 @@
     const shareBtn = h('button', { type: 'button', class: 'linkbtn', title: 'Get a link to this post' }, 'Share');
     shareBtn.addEventListener('click', () => ui.sharePost(post, { onShared: (s) => paint(s) }));
 
-    /* views, likes and shares (visitors need no account); a zero shows as blank space */
+    /* views (next to the post's age), hahas and shares (visitors need no account); with a zero count Haha and Share show as words */
     const viewN = h('span', { class: 'stat-n' });
-    const likeN = h('span', { class: 'stat-n' });
+    const hahaN = h('span', { class: 'stat-n' });
     const shareN = h('span', { class: 'stat-n' });
     const viewStat = h('span', { class: 'stat' }, h('span', { class: 'icon-view', 'aria-hidden': 'true' }), viewN);
-    const likeStat = h('button', { type: 'button', class: 'stat stat-btn' }, h('span', { class: 'icon-like', 'aria-hidden': 'true' }), likeN);
+    const hahaStat = h('button', { type: 'button', class: 'stat stat-btn' }, h('span', { class: 'icon-haha', 'aria-hidden': 'true' }), hahaN);
     const shareStat = h('button', { type: 'button', class: 'stat stat-btn', title: 'Share this post' }, h('span', { class: 'icon-share', 'aria-hidden': 'true' }), shareN);
     const paint = (s) => {
       viewN.textContent = fmtCount(s.views);
-      likeN.textContent = fmtCount(s.likes);
-      shareN.textContent = fmtCount(s.shares);
-      const mineLiked = api.visitorLiked(post.id);
+      hahaN.textContent = fmtCount(s.hahas) || 'Haha';
+      shareN.textContent = fmtCount(s.shares) || 'Share';
+      const mineHaha = api.visitorHaha(post.id);
       viewStat.title = FB.plural(s.views, 'view');
-      likeStat.title = (mineLiked ? 'Unlike this post' : 'Like this post') + (s.likes ? ' (' + FB.plural(s.likes, 'like') + ')' : '');
-      likeStat.setAttribute('aria-pressed', String(mineLiked));
-      likeStat.classList.toggle('on', mineLiked);
+      hahaStat.title = (mineHaha ? 'Take back your Haha' : 'React with Haha') + (s.hahas ? ' (' + FB.plural(s.hahas, 'Haha') + ')' : '');
+      hahaStat.setAttribute('aria-pressed', String(mineHaha));
+      hahaStat.classList.toggle('on', mineHaha);
     };
     paint(api.stats(post));
-    likeStat.addEventListener('click', async () => { const s = await api.track(post, 'like'); if (s) paint(s); });
+    hahaStat.addEventListener('click', async () => { const s = await api.track(post, 'haha'); if (s) paint(s); });
     shareStat.addEventListener('click', () => ui.sharePost(post, { onShared: paint }));
     card.addEventListener('fb:view', async () => { const s = await api.track(post, 'view'); if (s) paint(s); });
     if (viewObserver) viewObserver.observe(card);
-    const statsRow = h('p', { class: 'post-stats' }, viewStat, likeStat, shareStat);
+    const statsRow = h('p', { class: 'post-stats' }, hahaStat, shareStat);
 
     const mine = post.author_id === me.id;
     const deleteBtn = mine ? h('button', { type: 'button', class: 'linkbtn' }, 'Delete') : null;
@@ -451,6 +451,7 @@
           h('h3', { class: 'post-author' }, ui.profileLink(post.author), h('span', { class: 'post-action' }, ui.postAction(post))),
           h('p', { class: 'meta' },
             h('a', { href: '#/post/' + post.id }, ui.timeEl(post.created_at)),
+            ' \u00b7 ', viewStat,
             (post.categories || []).map((c) => [' \u00b7 ', h('a', { href: '#/category/' + c.slug }, c.name)]))),
         post.title ? h('h4', { class: 'post-title' }, post.title) : null,
         post.body && post.body.trim() ? h('div', { class: 'post-content markup' }, FB.markup.render(post.body)) : null,

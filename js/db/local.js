@@ -347,9 +347,9 @@
         const bump = (field, n) => { p[field] = Math.max(0, (p[field] || 0) + n); };
         if (kind === 'view') bump('views', 1);
         else if (kind === 'share') bump('shares', 1);
-        else if (kind === 'like') bump('visitor_likes', 1);
-        else if (kind === 'unlike') bump('visitor_likes', -1);
-        return { views: p.views || 0, shares: p.shares || 0, visitor_likes: p.visitor_likes || 0 };
+        else if (kind === 'haha') bump('hahas', 1);
+        else if (kind === 'unhaha') bump('hahas', -1);
+        return { views: p.views || 0, shares: p.shares || 0, hahas: p.hahas || 0 };
       });
     }
 

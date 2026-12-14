@@ -79,7 +79,8 @@ create table posts (
   -- Counters for visitors who are not signed in; only track_post() (below) changes them.
   views         integer not null default 0,
   shares        integer not null default 0,
-  visitor_likes integer not null default 0,
+  visitor_likes integer not null default 0, -- no longer used (replaced by hahas)
+  hahas         integer not null default 0,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
@@ -234,13 +235,13 @@ create policy "og admin insert" on storage.objects for insert to authenticated w
 create policy "og admin update" on storage.objects for update to authenticated using (bucket_id = 'og' and public.is_admin()) with check (bucket_id = 'og' and public.is_admin());
 create policy "og admin delete" on storage.objects for delete to authenticated using (bucket_id = 'og' and public.is_admin());
 
--- Views, likes and shares from visitors who are not signed in: the browser sends a random visitor id to track_post(),
--- which de-duplicates (one view and one share per visitor per post per day, one like per visitor) and bumps the counters.
+-- Views, Hahas and shares from visitors who are not signed in: the browser sends a random visitor id to track_post(),
+-- which de-duplicates (one view and one share per visitor per post per day, one Haha per visitor) and bumps the counters.
 create table post_visitors (
   post_id    uuid not null references posts (id) on delete cascade,
   visitor_id text not null check (char_length(visitor_id) between 16 and 64),
-  kind       text not null check (kind in ('view', 'like', 'share')),
-  day        date not null, -- likes use a fixed day, so a visitor likes a post once
+  kind       text not null check (kind in ('view', 'like', 'share', 'haha')),
+  day        date not null, -- Hahas use a fixed day, so a visitor reacts to a post once
   primary key (post_id, visitor_id, kind, day)
 );
 alter table post_visitors enable row level security; -- no policies: only track_post() reads or writes it
@@ -252,29 +253,29 @@ declare
   n integer;
   r record;
 begin
-  if p_kind not in ('view', 'like', 'unlike', 'share') then raise exception 'Unknown kind'; end if;
+  if p_kind not in ('view', 'haha', 'unhaha', 'share') then raise exception 'Unknown kind'; end if;
   if p_visitor is null or char_length(p_visitor) not between 16 and 64 then raise exception 'Unknown visitor'; end if;
 
-  if p_kind = 'unlike' then
-    delete from post_visitors where post_id = p_post_id and visitor_id = p_visitor and kind = 'like';
+  if p_kind = 'unhaha' then
+    delete from post_visitors where post_id = p_post_id and visitor_id = p_visitor and kind = 'haha';
     get diagnostics n = row_count;
-    if n > 0 then update posts set visitor_likes = greatest(visitor_likes - 1, 0) where id = p_post_id; end if;
+    if n > 0 then update posts set hahas = greatest(hahas - 1, 0) where id = p_post_id; end if;
   else
     insert into post_visitors (post_id, visitor_id, kind, day)
-    values (p_post_id, p_visitor, p_kind, case when p_kind = 'like' then date '2000-01-01' else current_date end)
+    values (p_post_id, p_visitor, p_kind, case when p_kind = 'haha' then date '2000-01-01' else current_date end)
     on conflict do nothing;
     get diagnostics n = row_count;
     if n > 0 then
       update posts set
-        views         = views + case when p_kind = 'view' then 1 else 0 end,
-        visitor_likes = visitor_likes + case when p_kind = 'like' then 1 else 0 end,
-        shares        = shares + case when p_kind = 'share' then 1 else 0 end
+        views  = views  + case when p_kind = 'view'  then 1 else 0 end,
+        hahas  = hahas  + case when p_kind = 'haha'  then 1 else 0 end,
+        shares = shares + case when p_kind = 'share' then 1 else 0 end
       where id = p_post_id;
     end if;
   end if;
 
-  select views, shares, visitor_likes into r from posts where id = p_post_id;
-  return json_build_object('views', r.views, 'shares', r.shares, 'visitor_likes', r.visitor_likes);
+  select views, shares, hahas into r from posts where id = p_post_id;
+  return json_build_object('views', r.views, 'shares', r.shares, 'hahas', r.hahas);
 end $$;
 
 revoke all on function track_post(uuid, text, text) from public;

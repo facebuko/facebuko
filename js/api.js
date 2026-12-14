@@ -541,18 +541,18 @@
   const today = () => new Date().toISOString().slice(0, 10);
   const inFlight = new Set();
 
-  // The counts shown under a post. Likes are the profiles' likes plus the visitors' likes.
-  api.stats = (post) => ({ views: post.views || 0, likes: post.likes.length + (post.visitor_likes || 0), shares: post.shares || 0 });
-  api.visitorLiked = (postId) => (store.get('fb.liked') || []).includes(postId);
+  // The counts shown on a post: views, Hahas and shares.
+  api.stats = (post) => ({ views: post.views || 0, hahas: post.hahas || 0, shares: post.shares || 0 });
+  api.visitorHaha = (postId) => (store.get('fb.haha') || []).includes(postId);
 
-  // kind: 'view' | 'share' (once per visitor per post per day), or 'like' (toggles). Returns the new counts, or null when nothing changed.
+  // kind: 'view' | 'share' (once per visitor per post per day), or 'haha' (toggles). Returns the new counts, or null when nothing changed.
   api.track = async function (post, kind) {
     if (!db.trackPost) return null;
     const key = kind + ':' + post.id;
     if (inFlight.has(key)) return null;
     let send = kind;
-    if (kind === 'like') {
-      send = api.visitorLiked(post.id) ? 'unlike' : 'like';
+    if (kind === 'haha') {
+      send = api.visitorHaha(post.id) ? 'unhaha' : 'haha';
     } else {
       const seen = store.get('fb.seen') || {};
       if (seen[key] === today()) return null;
@@ -561,10 +561,10 @@
     try {
       const res = await db.trackPost(post.id, visitorId(), send);
       if (!res) return null;
-      if (kind === 'like') {
-        const liked = (store.get('fb.liked') || []).filter((id) => id !== post.id);
-        if (send === 'like') liked.push(post.id);
-        store.set('fb.liked', liked);
+      if (kind === 'haha') {
+        const hahas = (store.get('fb.haha') || []).filter((id) => id !== post.id);
+        if (send === 'haha') hahas.push(post.id);
+        store.set('fb.haha', hahas);
       } else {
         const seen = store.get('fb.seen') || {};
         for (const k of Object.keys(seen)) if (seen[k] !== today()) delete seen[k];
@@ -573,7 +573,7 @@
       }
       post.views = res.views;
       post.shares = res.shares;
-      post.visitor_likes = res.visitor_likes;
+      post.hahas = res.hahas;
       return api.stats(post);
     } catch (e) {
       return null; // counting must never get in the way of reading
