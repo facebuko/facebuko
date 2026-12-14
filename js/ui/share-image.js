@@ -11,7 +11,7 @@
   const ui = (FB.ui = FB.ui || {});
 
   const FONT = '"Lucida Grande", Tahoma, Verdana, Arial, sans-serif';
-  const COVER_COLORS = { 1: ['#6d84b4', '#7a90bc'], 2: ['#7f9a6a', '#8ba676'], 3: ['#c47a5a', '#cf8767'], 4: ['#8a6b9e', '#9777ab'] };
+  const COVER_COLORS = { 1: ['#6d84b4', '#7a90bc'], 2: ['#7f9a6a', '#8ba676'], 3: ['#c47a5a', '#cf8767'], 4: ['#8a6b9e', '#9777ab'], 5: ['#4a8f8f', '#579c9c'], 6: ['#b85a73', '#c46880'], 7: ['#b8934a', '#c4a057'], 8: ['#7d8790', '#8a949c'] };
   const AVATAR_COLORS = ['#3b5998', '#5b7a3d', '#b5532d', '#7a4b8f', '#1f7a7a', '#a8324f', '#9a6b00', '#5c6670'];
   const STORY = { w: 1080, h: 1920, safe: 250 };
 

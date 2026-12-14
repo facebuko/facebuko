@@ -335,7 +335,7 @@
       field('Location', input('location', p.location)),
       field('Website', input('website', p.website, { type: 'url', placeholder: 'https://' })),
       swatches('avatar_class', 8, p.avatar_class, 'av-'),
-      swatches('cover_class', 4, p.cover_class, 'cover-'),
+      swatches('cover_class', 8, p.cover_class, 'cover-'),
       h('p', { class: 'form-actions' }, save, ' ', h('a', { class: 'btn', href: '#/admin/profiles' }, 'Cancel')));
 
     form.addEventListener('submit', (e) => {
@@ -413,7 +413,7 @@
       field('About', text('bio', g.bio, 3)),
       field('Location', input('location', g.location)),
       swatches('avatar_class', 8, g.avatar_class, 'av-'),
-      swatches('cover_class', 4, g.cover_class, 'cover-'),
+      swatches('cover_class', 8, g.cover_class, 'cover-'),
       memberGroup('People', all.filter((p) => p.kind === 'person')),
       memberGroup('Pages', all.filter((p) => p.kind === 'page')),
       h('p', { class: 'meta' }, 'Adding members here is silent. To announce a join, create a "Joined" post.'),

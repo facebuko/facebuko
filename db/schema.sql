@@ -15,7 +15,7 @@ create table profiles (
   location     text,
   website      text,
   avatar_class smallint not null default 1 check (avatar_class between 1 and 8),
-  cover_class  smallint not null default 1 check (cover_class between 1 and 4),
+  cover_class  smallint not null default 1 check (cover_class between 1 and 8),
   photo        text check (photo is null or photo ~ '^data:image/(png|jpeg|webp|gif);'),
   photo_source text,
   cover        text check (cover is null or cover ~ '^data:image/(png|jpeg|webp|gif);'), -- wide banner photo on the profile page
@@ -41,7 +41,7 @@ create table groups (
   bio          text,
   location     text,
   avatar_class smallint not null default 1 check (avatar_class between 1 and 8),
-  cover_class  smallint not null default 1 check (cover_class between 1 and 4),
+  cover_class  smallint not null default 1 check (cover_class between 1 and 8),
   created_at   timestamptz not null default now()
 );
 
