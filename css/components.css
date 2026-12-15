@@ -137,7 +137,8 @@
 .comment-count { color: var(--gray-dark); }
 .like-summary + .comment-count { border-top: 0; }
 .view-all { display: block; padding: 3px 0 5px; font-size: 11px; }
-.others { color: var(--blue); cursor: help; }
+.others { color: var(--blue); cursor: default; }
+.others .likers { color: var(--text, #333); }
 
 .comment-list > li { padding: 4px 0; }
 .comment { display: flex; flex-wrap: wrap; gap: 6px; }

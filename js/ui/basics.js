@@ -119,7 +119,9 @@
       if (i) parts.push(rest === 0 && i === shown.length - 1 ? ' and ' : ', ');
       parts.push(ui.profileLink(p, 'name'));
     });
-    if (rest > 0) parts.push(' and ', h('span', { class: 'others', title: people.slice(2).map((p) => p.display_name).join(', ') }, FB.plural(rest, 'other')));
+    if (rest > 0) parts.push(' and ', h('span', { class: 'others like-count', tabindex: '0', 'aria-label': 'Liked by: ' + people.slice(2).map((p) => p.display_name).join(', ') },
+        FB.plural(rest, 'other'),
+        h('span', { class: 'likers', role: 'tooltip' }, h('strong', null, 'Liked by'), people.slice(2).map((p) => h('span', null, p.display_name)))));
     parts.push(people.length === 1 ? ' likes this.' : ' like this.');
     return h('p', { class: 'like-summary' }, h('span', { class: 'icon-like', 'aria-hidden': 'true' }), parts);
   };
