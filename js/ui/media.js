@@ -87,9 +87,10 @@
   // squares, or "side" (portrait + 2 squares); the last square shows how many more photos there are.
   ui.gallery = function (images, { layout, label: who } = {}) {
     const n = images.length;
+    const duo = layout === 'duo' && n >= 2;
     const side = layout === 'side' && n >= 3;
-    const cls = n === 1 ? 'g-1' : n === 2 ? 'g-2' : side ? 'g-side' : n === 3 ? 'g-3' : layout === 'grid' ? 'g-grid' : 'g-hero';
-    const shown = side ? 3 : Math.min(n, 4);
+    const cls = n === 1 ? 'g-1' : duo ? 'g-duo' : n === 2 ? 'g-2' : side ? 'g-side' : n === 3 ? 'g-3' : layout === 'grid' ? 'g-grid' : 'g-hero';
+    const shown = duo ? 2 : side ? 3 : Math.min(n, 4);
     const extra = n - shown;
     const tiles = images.slice(0, shown).map((im, i) => {
       const photo = h('img', { src: im.url, alt: im.alt || `Photo ${i + 1} of ${n}`, loading: 'lazy', decoding: 'async' });

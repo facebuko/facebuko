@@ -62,6 +62,8 @@
 .g-1 .tile { width: 100%; aspect-ratio: auto; }
 .g-1 .tile img { position: static; display: block; height: auto; max-height: 480px; }
 .g-2, .g-grid { grid-template-columns: 1fr 1fr; }
+.g-duo { grid-template-columns: 1fr 1fr; }
+.g-duo .tile { aspect-ratio: 3 / 4; }
 .g-3 { grid-template-columns: 1fr 1fr; }
 .g-3 .tile:first-child { grid-column: 1 / -1; aspect-ratio: 16 / 9; }
 .g-hero { grid-template-columns: repeat(3, 1fr); }

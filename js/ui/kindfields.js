@@ -16,7 +16,8 @@
   const LAYOUTS = [
     ['hero', 'One wide photo on top, squares below'],
     ['side', 'One tall photo on the left, 2 squares on the right'],
-    ['grid', 'Four squares (2 x 2)']
+    ['grid', 'Four squares (2 x 2)'],
+    ['duo', 'Two portrait photos side by side, same height']
   ];
 
   ui.kindFields = function (kind, media, { excludeId } = {}) {
@@ -56,7 +57,7 @@
         c.layout = choice(LAYOUTS, existing.layout || 'hero');
         rows = [
           labelled('Photo links', c.urls, `One https:// address per line (2 to ${FB.media.MAX_GALLERY}). With more photos than fit, the last square shows how many are left.`),
-          labelled('Layout', c.layout, 'Applies when there are 3 or more photos (2 photos are always two squares).')
+          labelled('Layout', c.layout, 'Most layouts need 3 or more photos (2 photos are two squares, or two portraits with the portrait layout, which shows only the first two).')
         ];
         read = () => ({ urls: c.urls.value, layout: c.layout.value });
         break;

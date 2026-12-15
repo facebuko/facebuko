@@ -66,7 +66,7 @@
 
   const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
   // hero: wide photo on top; grid: 2x2 squares; side: tall portrait on the left, squares on the right.
-  const layoutOf = (raw) => (raw.layout === 'grid' || raw.layout === 'side' ? raw.layout : 'hero');
+  const layoutOf = (raw) => (['grid', 'side', 'duo'].includes(raw.layout) ? raw.layout : 'hero');
 
   function httpsUrl(value) {
     try {
