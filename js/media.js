@@ -43,7 +43,7 @@
     ['motivated', '\u{1F4AA}', 'motivated'], ['determined', '\u{1F624}', 'determined'], ['inspired', '\u{1F4A1}', 'inspired'], ['creative', '\u{1F3A8}', 'creative'],
     ['relaxed', '\u{1F60C}', 'relaxed'], ['peaceful', '\u{1F54A}\uFE0F', 'peaceful'], ['cool', '\u{1F60E}', 'cool'], ['lucky', '\u{1F340}', 'lucky'],
     ['festive', '\u{1F389}', 'festive'], ['amused', '\u{1F604}', 'amused'], ['silly', '\u{1F92A}', 'silly'], ['surprised', '\u{1F632}', 'surprised'],
-    ['nostalgic', '\u{1F570}\uFE0F', 'nostalgic'], ['hungry', '\u{1F37D}\uFE0F', 'hungry'], ['tired', '\u{1F634}', 'tired'], ['sick', '\u{1F912}', 'sick'],
+    ['nostalgic', '\u{1F570}\uFE0F', 'nostalgic'], ['hungry', '\u{1F37D}\uFE0F', 'hungry'], ['tired', '\u{1F634}', 'tired'], ['sick', '\u{1F912}', 'sick'], ['distorted', '\u{1FAEA}', 'distorted'],
     ['confused', '\u{1F615}', 'confused'], ['worried', '\u{1F61F}', 'worried'], ['sad', '\u{1F622}', 'sad'], ['angry', '\u{1F620}', 'angry']
   ];
   const feelingInfo = (id) => {
