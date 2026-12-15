@@ -379,41 +379,21 @@
     }
   }
 
-  // Optional media fields per kind; a post is "Fix" when any field, optional ones included, is empty.
-  const OPTIONAL = {
-    music: [['artist', 'Artist'], ['album', 'Album'], ['cover', 'Cover image'], ['cover_source', 'Cover image source'], ['audio_url', 'Audio file link'], ['link', 'Song link']],
-    checkin: [['address', 'Address']],
-    breaking: [['sub', 'Subhead'], ['source', 'Source name'], ['news_source', 'News source'], ['image', 'Background photo'], ['image_source', 'Background photo source']],
-    milestone: [['place', 'Place'], ['image', 'Photo']],
-    quote: [['by', 'Attribution']],
-    share: [['title', 'Title'], ['excerpt', 'Excerpt']]
-  };
-
-  // Labels of the empty fields of a post (published or draft). Drafts only keep a raw snapshot of the form,
-  // so their kind-specific fields are counted rather than named.
+  // Labels of what a post (published or draft) still needs. Only the fields the form treats as required count:
+  // the text of a status post, a category and tags. Optional fields (title, source, kind-specific extras) never do.
   function missingFields(post) {
     const m = post.media || {};
     const out = [];
+    const needsText = post.kind === 'status';
     if (m.draft) {
-      if (!String(post.title || '').trim()) out.push('Title');
-      if (!String(post.body || '').trim()) out.push('Text');
+      if (needsText && !String(post.body || '').trim()) out.push('Text');
       if (!(m.category_ids && m.category_ids.length)) out.push('Category');
       if (!String(m.tags || '').trim()) out.push('Tags');
-      if (!String(m.cite || '').trim() && post.kind !== 'breaking') out.push('Source');
-      const empty = (m.controls || []).filter((v) => v === '').length;
-      if (empty) out.push(FB.plural ? FB.plural(empty, 'empty media field') : empty + ' empty media fields');
       return out;
     }
-    if (!String(post.title || '').trim()) out.push('Title');
-    if (!String(post.body || '').trim()) out.push('Text');
+    if (needsText && !String(post.body || '').trim()) out.push('Text');
     if (!(post.categories && post.categories.length)) out.push('Category');
     if (!(post.tags && post.tags.length)) out.push('Tags');
-    if (!m.cite && post.kind !== 'breaking') out.push('Source');
-    for (const [key, label] of OPTIONAL[post.kind] || []) {
-      if ((key === 'cover_source' || key === 'image_source') && !m[key === 'cover_source' ? 'cover' : 'image']) continue;
-      if (!m[key]) out.push(label);
-    }
-    if (post.kind === 'photo' && !(m.images && m.images[0] && m.images[0].alt)) out.push('Photo description');
     return out;
   }
 

@@ -48,12 +48,12 @@
           h('tbody', null, rows))));
   }
 
-          // Fix: every post, draft or published, that has an empty field (optional fields included).
+          // Fix: every post, draft or published, that is missing something required (optional fields do not count).
           async function fixList() {
             const all = [...(await api.draftPosts()), ...(await api.listFeed({ limit: 500 }))];
             const items = all.map((p) => ({ p, missing: FB.media.missingFields(p) })).filter((x) => x.missing.length)
               .sort((a, b) => new Date(b.p.created_at) - new Date(a.p.created_at));
-            if (!items.length) return ui.empty('Nothing to fix. Every post has all of its fields filled in.');
+            if (!items.length) return ui.empty('Nothing to fix. Every post has what it needs.');
             const rows = items.map(({ p, missing }) => h('tr', null,
               h('td', null, h('a', { href: '#/admin/posts/' + p.id, title: 'Edit this post' }, h('time', { datetime: p.created_at }, FB.fullDate(p.created_at)))),
               h('td', null, ui.profileLink(p.author)),
@@ -65,10 +65,10 @@
               h('td', null, missing.join(', ')),
               h('td', { class: 'row-actions' }, h('a', { class: 'btn btn-small', href: '#/admin/posts/' + p.id }, 'Fix'))));
             return h('div', null,
-              h('p', { class: 'toolbar' }, h('span', { class: 'meta' }, FB.plural(items.length, 'post') + ' with empty fields')),
+              h('p', { class: 'toolbar' }, h('span', { class: 'meta' }, FB.plural(items.length, 'post') + ' to fix')),
               h('div', { class: 'table-wrap' },
                 h('table', { class: 'table' },
-                  h('thead', null, h('tr', null, ['Date', 'Author', 'Post', 'Status', 'Empty fields', ''].map((t) => h('th', { scope: 'col' }, t)))),
+                  h('thead', null, h('tr', null, ['Date', 'Author', 'Post', 'Status', 'Needs', ''].map((t) => h('th', { scope: 'col' }, t)))),
                   h('tbody', null, rows))));
           }
 
