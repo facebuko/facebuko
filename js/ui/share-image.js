@@ -127,6 +127,65 @@
     const m = post.media || {};
     return (m.images && m.images[0] && m.images[0].url) || m.cover || m.image || '';
   };
+  // Gallery photos in the same arrangement as the post (ui.gallery), as one picture; null unless there are 2 or more.
+  async function galleryImage(post, W) {
+    const m = post.media || {};
+    const all = m.images || [];
+    const n = all.length;
+    if (n < 2 || post.kind === 'carousel') return null;
+    const layout = m.layout;
+    const duo = layout === 'duo';
+    const side = layout === 'side' && n >= 3;
+    const shown = duo ? 2 : side ? 3 : Math.min(n, 4);
+    const g = 6;
+    const half = Math.floor((W - g) / 2);
+    const third = Math.floor((W - 2 * g) / 3);
+    let rects; // [x, y, w, h] per shown photo
+    if (duo) {
+      const h = Math.round((half * 4) / 3);
+      rects = [[0, 0, half, h], [half + g, 0, half, h]];
+    } else if (n === 2) {
+      rects = [[0, 0, half, half], [half + g, 0, half, half]];
+    } else if (side) {
+      rects = [[0, 0, half, 2 * half + g], [half + g, 0, half, half], [half + g, half + g, half, half]];
+    } else if (layout === 'grid' && n >= 4) {
+      rects = [[0, 0, half, half], [half + g, 0, half, half], [0, half + g, half, half], [half + g, half + g, half, half]];
+    } else if (n === 3) {
+      const wide = Math.round((W * 9) / 16);
+      rects = [[0, 0, W, wide], [0, wide + g, half, half], [half + g, wide + g, half, half]];
+    } else {
+      const wide = Math.round((W * 9) / 16);
+      rects = [[0, 0, W, wide], [0, wide + g, third, third], [third + g, wide + g, third, third], [2 * (third + g), wide + g, third, third]];
+    }
+    const imgs = await Promise.all(all.slice(0, shown).map((im) => load(im.url)));
+    const H = Math.max(...rects.map((r) => r[1] + r[3]));
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const c = canvas.getContext('2d');
+    c.fillStyle = '#e9ebee';
+    c.fillRect(0, 0, W, H);
+    rects.forEach(([x, y, w, h], i) => {
+      c.save();
+      c.beginPath();
+      c.rect(x, y, w, h);
+      c.clip();
+      if (imgs[i]) cropFill(c, imgs[i], x, y, w, h);
+      c.restore();
+    });
+    const extra = n - shown;
+    if (extra > 0) {
+      const [x, y, w, h] = rects[shown - 1];
+      c.fillStyle = 'rgba(0, 0, 0, .55)';
+      c.fillRect(x, y, w, h);
+      c.fillStyle = '#fff';
+      c.font = 'bold 72px ' + FONT;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText('+' + extra, x + w / 2, y + h / 2);
+    }
+    return imgs.some(Boolean) ? canvas : null;
+  }
   const captionOf = (post) => {
     const m = post.media || {};
     return FB.markup.plain(post.body || '', 700) || m.headline || m.text || m.title || '';
@@ -161,7 +220,8 @@
   /* ---------------- Story: 1080 x 1920 ---------------- */
   async function story(post) {
     const author = post.author;
-    const [coverImg, avatarImg, mediaImg] = await Promise.all([load(ui.coverOf(author)), load(ui.photoOf(author)), load(mediaSrc(post))]);
+    const [coverImg, avatarImg, single, gallery] = await Promise.all([load(ui.coverOf(author)), load(ui.photoOf(author)), load(mediaSrc(post)), galleryImage(post, 1000)]);
+    const mediaImg = gallery ? { naturalWidth: gallery.width, naturalHeight: gallery.height, canvas: gallery } : single;
     const comments = orderedComments(post);
     const people = new Map();
     comments.forEach((c) => people.set(c.author.id || c.author.handle, c.author));
@@ -208,6 +268,18 @@
       if (post.title) items.push(para(ctx, post.title, Math.round(40 * s), 'bold', '#222', INNER, capLines));
       if (caption) items.push(para(ctx, caption, Math.round(36 * s), 'normal', '#333', INNER, capLines));
       if (mediaImg) {
+        const ratio = mediaImg.naturalHeight / mediaImg.naturalWidth;
+        if (mediaImg.canvas) {
+          // The whole gallery, scaled down (never cropped) when it is too tall for the space.
+          const gh = Math.min(Math.round(INNER * ratio), Math.round(900 * s));
+          const gw = Math.round(gh / ratio);
+          items.push({
+            h: gh,
+            draw(c, x, y) {
+              c.drawImage(mediaImg.canvas, x + (INNER - gw) / 2, y, gw, gh);
+            }
+          });
+        } else {
         const ih = Math.min(Math.round(560 * s), Math.round((INNER * mediaImg.naturalHeight) / mediaImg.naturalWidth));
         items.push({
           h: ih,
@@ -219,6 +291,7 @@
             c.restore();
           }
         });
+        }
       }
       const likes = (post.likes || []).length;
       items.push(para(ctx, FB.plural(likes, 'like') + ' \u00b7 ' + FB.plural(comments.length, 'comment'), Math.round(28 * s), 'bold', '#808080', INNER));
