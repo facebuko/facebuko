@@ -137,7 +137,16 @@
     const tops = all.filter((c) => !c.parent_id).sort(FB.byDateAsc);
     return tops.flatMap((c) => [c, ...all.filter((r) => r.parent_id === c.id).sort(FB.byDateAsc)]);
   };
-  const commentText = (c) => [FB.markup.plain(c.body || '', 300), c.image_url ? '[photo]' : '', c.gif_url ? (String(c.gif_alt || '').trim() ? '*' + String(c.gif_alt).trim() + '* [GIF]' : '[GIF]') : ''].filter(Boolean).join(' ');
+  // A comment's picture is drawn when it loaded (a GIF shows its first frame); otherwise a text marker stands in for it.
+  const commentText = (c, pics) => {
+    const alt = String(c.gif_alt || '').trim();
+    const pic = pics && pics.get(c.id);
+    return [
+      FB.markup.plain(c.body || '', 300),
+      c.image_url && !(pic && c.image_url) ? '[photo]' : '',
+      c.gif_url ? (pic ? (alt ? '*' + alt + '*' : '') : (alt ? '*' + alt + '* [GIF]' : '[GIF]')) : ''
+    ].filter(Boolean).join(' ');
+  };
 
   function toBlob(canvas, type, quality) {
     return new Promise((resolve, reject) => {
@@ -158,6 +167,11 @@
     comments.forEach((c) => people.set(c.author.id || c.author.handle, c.author));
     const faces = new Map();
     await Promise.all([...people].map(async ([k, p]) => faces.set(k, await load(ui.photoOf(p)))));
+    const pics = new Map();
+    await Promise.all(comments.map(async (c) => {
+      const img = await load(c.image_url || c.gif_url);
+      if (img) pics.set(c.id, img);
+    }));
     const canvas = document.createElement('canvas');
     canvas.width = STORY.w;
     canvas.height = STORY.h;
@@ -215,16 +229,28 @@
         const tx = indent + face + 16;
         const bw = INNER - 24 - tx;
         const name = para(ctx, cm.author.display_name, Math.round(28 * s), 'bold', '#3b5998', bw);
-        const body = para(ctx, commentText(cm), Math.round(28 * s), 'normal', '#333', bw);
+        const text = commentText(cm, pics);
+        const body = text ? para(ctx, text, Math.round(28 * s), 'normal', '#333', bw) : { h: 0, draw() {} };
+        const pic = pics.get(cm.id);
+        // The whole picture, scaled to fit the comment's width (and a height cap), never cropped.
+        let pw = 0;
+        let ph = 0;
+        if (pic) {
+          const k = Math.min(1, bw / pic.naturalWidth, Math.round(420 * s) / pic.naturalHeight);
+          pw = Math.round(pic.naturalWidth * k);
+          ph = Math.round(pic.naturalHeight * k);
+        }
+        const picGap = pic ? 8 : 0;
         const meta = para(ctx, FB.fullDate(cm.created_at), Math.round(22 * s), 'normal', '#808080', bw);
-        const rh = Math.max(face, name.h + body.h + meta.h + 4);
+        const rh = Math.max(face, name.h + body.h + picGap + ph + meta.h + 4);
         return {
           h: rh,
           draw(c, x, y) {
             paintAvatar(c, x + indent, y, face, cm.author, faces.get(cm.author.id || cm.author.handle));
             name.draw(c, x + tx, y);
             body.draw(c, x + tx, y + name.h);
-            meta.draw(c, x + tx, y + name.h + body.h + 4);
+            if (pic) c.drawImage(pic, x + tx, y + name.h + body.h + picGap, pw, ph);
+            meta.draw(c, x + tx, y + name.h + body.h + picGap + ph + 4);
           }
         };
       });
