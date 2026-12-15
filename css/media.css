@@ -270,6 +270,13 @@
 .group-cover-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .group-id { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 12px; margin: -36px 14px 8px; }
 .group-id .avatar { border-radius: 4px; }
+/* with a cover photo the avatar and the name sit on the photo, over a dark fade for readability */
+.group-header.has-cover .group-cover { height: 220px; }
+.group-header.has-cover .group-cover::after { content: ""; position: absolute; inset: auto 0 0 0; height: 140px; background: linear-gradient(transparent, rgba(0, 0, 0, .65)); }
+.group-header.has-cover .group-id { margin-top: -112px; padding-bottom: 12px; }
+.group-header.has-cover .group-name h1,
+.group-header.has-cover .group-name .meta,
+.group-header.has-cover .group-name .tagline { color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
 .group-name { min-width: 0; padding-bottom: 2px; }
 .group-name h1 { font: bold 20px/1.2 var(--font); overflow-wrap: anywhere; }
 .group-actions { margin-top: 6px; }

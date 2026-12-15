@@ -19,7 +19,7 @@
     const shareBtn = h('button', { type: 'button', class: 'btn btn-share', title: 'Share ' + g.name }, h('span', { class: 'icon-share', 'aria-hidden': 'true' }), 'Share');
     shareBtn.addEventListener('click', () => ui.shareGroup(g));
 
-    const header = h('header', { class: 'group-header' },
+    const header = h('header', { class: 'group-header' + (ui.coverOf(g) ? ' has-cover' : '') },
       h('div', { class: 'group-cover cover-' + (g.cover_class || 1) }, ui.coverOf(g) ? h('img', { class: 'group-cover-img', src: ui.coverOf(g), alt: '' }) : null),
       h('div', { class: 'group-id' },
         ui.groupAvatar(g, 'lg'),
