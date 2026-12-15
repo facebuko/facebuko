@@ -6,7 +6,7 @@
   const FB = window.FB;
   const clone = FB.clone;
   const BASE_TABLES = ['profiles', 'categories', 'posts', 'comments', 'likes', 'activities'];
-  const TABLES = BASE_TABLES.concat(['groups', 'group_members']);
+  const TABLES = BASE_TABLES.concat(['groups', 'group_members', 'media_items']);
 
   class LocalAdapter {
     constructor(storageKey) {
@@ -602,6 +602,43 @@
     async counts() {
       const d = this._d();
       return Object.fromEntries(TABLES.map((t) => [t, d[t].length]));
+    }
+
+    /* media library: the file itself is kept in the record as a data URL, so only small files fit */
+    async listMedia({ limit, offset = 0 } = {}) {
+      const all = this._d().media_items.slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+      return clone(limit ? all.slice(offset, offset + limit) : all);
+    }
+    async getMedia(id) {
+      return clone(this._d().media_items.find((m) => m.id === id) || null);
+    }
+    async saveMedia(meta, file) {
+      if (!/^(image\/(jpeg|png|webp|gif)|video\/(mp4|webm))$/.test(file.type)) throw new Error('Choose a JPEG, PNG, WebP or GIF image, or an MP4 or WebM video.');
+      if (file.size > 2 * 1024 * 1024) throw new Error('The local database keeps files inside the browser, so they must be under 2 MB. Use the Supabase backend for larger files.');
+      const url = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => reject(new Error('That file could not be read.'));
+        r.readAsDataURL(file);
+      });
+      return this._write((d) => {
+        const now = new Date().toISOString();
+        const row = { ...meta, tags: FB.tags.parse(meta.tags || []), id: FB.uuid(), url, file_path: null, mime_type: file.type, size_bytes: file.size, created_at: now, updated_at: now };
+        d.media_items.push(row);
+        return clone(row);
+      });
+    }
+    async updateMedia(id, patch) {
+      return this._write((d) => {
+        const row = d.media_items.find((m) => m.id === id);
+        if (!row) throw new Error('That media item no longer exists.');
+        const { url, file_path, mime_type, size_bytes, created_at, ...rest } = patch;
+        Object.assign(row, rest, { tags: FB.tags.parse(rest.tags || []), updated_at: new Date().toISOString() });
+        return clone(row);
+      });
+    }
+    async deleteMedia(id) {
+      return this._write((d) => { d.media_items = d.media_items.filter((m) => m.id !== id); });
     }
   }
 

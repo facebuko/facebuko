@@ -192,6 +192,44 @@
       if (up.error) throw new Error(up.error.message);
       unwrap(await this.sb.from('group_previews').upsert({ group_id, slug, title, description, image_path, updated_at: new Date().toISOString() }, { onConflict: 'group_id' }));
     }
+    /* media library: files go to the public "media" bucket, their description to media_items */
+    _media(r) {
+      return { ...r, url: this.sb.storage.from('media').getPublicUrl(r.file_path).data.publicUrl };
+    }
+    async listMedia({ limit, offset = 0 } = {}) {
+      let q = this.sb.from('media_items').select('*').order('created_at', { ascending: false });
+      if (limit) q = q.range(offset, offset + limit - 1);
+      return unwrap(await q).map((r) => this._media(r));
+    }
+    async getMedia(id) {
+      const r = unwrap(await this.sb.from('media_items').select('*').eq('id', id).maybeSingle());
+      return r ? this._media(r) : null;
+    }
+    async saveMedia(meta, file) {
+      const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/webm': 'webm' }[file.type];
+      if (!ext) throw new Error('Choose a JPEG, PNG, WebP or GIF image, or an MP4 or WebM video.');
+      const file_path = (FB.slugify(meta.title) || 'media') + '-' + FB.uuid().slice(0, 8) + '.' + ext;
+      const up = await this.sb.storage.from('media').upload(file_path, file, { contentType: file.type, cacheControl: '31536000' });
+      if (up.error) throw new Error(up.error.message);
+      try {
+        const row = unwrap(await this.sb.from('media_items').insert({ ...meta, tags: FB.tags.parse(meta.tags || []), file_path, mime_type: file.type, size_bytes: file.size }).select().single());
+        return this._media(row);
+      } catch (err) {
+        await this.sb.storage.from('media').remove([file_path]);
+        throw err;
+      }
+    }
+    async updateMedia(id, patch) {
+      const { url, file_path, mime_type, size_bytes, created_at, ...rest } = patch;
+      const row = unwrap(await this.sb.from('media_items').update({ ...rest, tags: FB.tags.parse(rest.tags || []), updated_at: new Date().toISOString() }).eq('id', id).select().single());
+      return this._media(row);
+    }
+    async deleteMedia(id) {
+      const r = unwrap(await this.sb.from('media_items').select('file_path').eq('id', id).maybeSingle());
+      unwrap(await this.sb.from('media_items').delete().eq('id', id));
+      if (r) await this.sb.storage.from('media').remove([r.file_path]);
+    }
+
     async deletePreview(post_id) {
       await this.sb.storage.from('og').remove([post_id + '.jpg']);
       unwrap(await this.sb.from('post_previews').delete().eq('post_id', post_id));

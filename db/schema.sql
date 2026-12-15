@@ -356,6 +356,44 @@ end $$;
 revoke all on function poke_profile(uuid, text) from public;
 grant execute on function poke_profile(uuid, text) to anon, authenticated;
 
+-- Media library: images and videos the site can reference (carousels, posts, ...), with SEO fields. Files live in the
+-- public "media" bucket (object name built from the title); see db/migrations/028_media_library.sql.
+create table media_items (
+  id               uuid primary key default gen_random_uuid(),
+  kind             text not null check (kind in ('image', 'video')),
+  title            text not null,
+  alt_text         text,
+  description      text,
+  caption          text,
+  credit           text,
+  source_url       text,
+  tags             text[] not null default '{}',
+  file_path        text not null unique,
+  mime_type        text not null,
+  size_bytes       bigint not null,
+  width            integer,
+  height           integer,
+  duration_seconds numeric,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now()
+);
+create index media_items_created_idx on media_items (created_at desc);
+alter table media_items enable row level security;
+create policy "public read" on media_items for select to anon, authenticated using (true);
+create policy "admin insert" on media_items for insert to authenticated with check (is_admin());
+create policy "admin update" on media_items for update to authenticated using (is_admin()) with check (is_admin());
+create policy "admin delete" on media_items for delete to authenticated using (is_admin());
+grant select on media_items to anon, authenticated;
+grant insert, update, delete on media_items to authenticated;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('media', 'media', true, 52428800, array['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm'])
+on conflict (id) do nothing;
+create policy "media read"         on storage.objects for select to anon, authenticated using (bucket_id = 'media');
+create policy "media admin insert" on storage.objects for insert to authenticated with check (bucket_id = 'media' and public.is_admin());
+create policy "media admin update" on storage.objects for update to authenticated using (bucket_id = 'media' and public.is_admin()) with check (bucket_id = 'media' and public.is_admin());
+create policy "media admin delete" on storage.objects for delete to authenticated using (bucket_id = 'media' and public.is_admin());
+
 -- Table privileges for the API roles. Row Level Security above decides which rows; newer Supabase projects no longer
 -- grant these automatically. The admins table is deliberately left out (only is_admin() reads it).
 grant usage on schema public to anon, authenticated;

@@ -177,6 +177,16 @@
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
 .timeline-end { height: 1px; }
 
+/* admin media library */
+.media-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.media-card { min-width: 0; border: 1px solid var(--line); background: #fff; padding: 6px; }
+.media-card strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 4px; }
+.media-thumb { position: relative; display: block; aspect-ratio: 4 / 3; background: var(--bg-tint); overflow: hidden; }
+.media-thumb-el { width: 100%; height: 100%; object-fit: cover; display: block; }
+.media-badge { position: absolute; left: 4px; bottom: 4px; padding: 1px 6px; background: rgba(0, 0, 0, .7); color: #fff; font-size: 11px; }
+.media-preview { margin: 8px 0; }
+.media-preview img, .media-preview video { max-width: 100%; max-height: 320px; display: block; }
+
 /* ---------- profile ---------- */
 .cover-1 { background-image: repeating-linear-gradient(45deg, #6d84b4 0 12px, #7a90bc 12px 24px); }
 .cover-2 { background-image: repeating-linear-gradient(45deg, #7f9a6a 0 12px, #8ba676 12px 24px); }

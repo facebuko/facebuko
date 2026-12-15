@@ -614,8 +614,144 @@
       h('h2', { class: 'section-title' }, 'Session'), h('p', null, out));
   }
 
+  /* ---- media library: Media (upload) and Gallery (browse, edit) tabs ---- */
+  const MEDIA_PAGE = 5;
+  const bytes = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+
+  // Reads the pixel size (and length of a video) of a file in the browser; missing values stay null.
+  function probeMedia(file) {
+    const url = URL.createObjectURL(file);
+    return new Promise((resolve) => {
+      const done = (o) => { URL.revokeObjectURL(url); resolve({ width: null, height: null, duration_seconds: null, ...o }); };
+      if (file.type.startsWith('video/')) {
+        const v = document.createElement('video');
+        v.preload = 'metadata';
+        v.onloadedmetadata = () => done({ width: v.videoWidth, height: v.videoHeight, duration_seconds: Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null });
+        v.onerror = () => done({});
+        v.src = url;
+      } else {
+        const img = new Image();
+        img.onload = () => done({ width: img.naturalWidth, height: img.naturalHeight });
+        img.onerror = () => done({});
+        img.src = url;
+      }
+    });
+  }
+
+  const mediaThumb = (m, cls) => (m.kind === 'video'
+    ? h('video', { class: cls, src: m.url + '#t=0.5', preload: 'metadata', muted: true, playsinline: true, 'aria-label': m.title })
+    : h('img', { class: cls, src: m.url, alt: m.alt_text || m.title, loading: 'lazy' }));
+
+  // The descriptive (SEO) fields shared by the upload and edit forms.
+  function mediaFields(m, kind) {
+    return [
+      field('Title', input('title', m.title, { required: true, maxlength: 120 }), 'Shown as the heading and used to name the file (SEO-friendly address).'),
+      kind === 'video' ? null : field('Alt text', input('alt_text', m.alt_text, { maxlength: 200 }), 'Describe what the picture shows. Read by screen readers and search engines.'),
+      field('Description', text('description', m.description, 3), 'A sentence or two for search engines and for places that show a summary.'),
+      field('Caption', input('caption', m.caption, { maxlength: 200 }), 'Optional text shown under the media where it is used.'),
+      field('Credit', input('credit', m.credit, { maxlength: 120 }), 'Who made it or owns it.'),
+      field('Source URL', input('source_url', m.source_url, { type: 'url', placeholder: 'https://' }), 'Where it came from.'),
+      field('Tags', input('tags', (m.tags || []).join(', '), { autocomplete: 'off' }), 'Separate tags with commas.')
+    ].filter(Boolean);
+  }
+
+  const readMeta = (form) => {
+    const d = formData(form);
+    const t = (k) => String(d[k] || '').trim();
+    return { title: t('title'), alt_text: t('alt_text') || null, description: t('description') || null, caption: t('caption') || null, credit: t('credit') || null, source_url: FB.media.citeLink(t('source_url')) || null, tags: t('tags') };
+  };
+
+  async function mediaUpload() {
+    const file = h('input', { type: 'file', name: 'file', required: true, accept: 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm', id: FB.nextId('f') });
+    const preview = h('div', { class: 'media-preview' }, h('span', { class: 'meta' }, 'No file chosen.'));
+    const fieldsBox = h('div', { class: 'media-meta' });
+    const save = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Upload');
+    const form = h('form', { class: 'form' },
+      field('File', file, 'JPEG, PNG, WebP or GIF image, or MP4 or WebM video.'),
+      preview, fieldsBox,
+      h('p', { class: 'form-actions' }, save, ' ', h('a', { class: 'btn', href: '#/admin/gallery' }, 'Open Gallery')));
+    let objectUrl = '';
+    const paintFields = (kind, title) => fieldsBox.replaceChildren(...mediaFields({ title, tags: [] }, kind));
+    paintFields('image', '');
+    file.addEventListener('change', () => {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      const f = file.files && file.files[0];
+      if (!f) { preview.replaceChildren(h('span', { class: 'meta' }, 'No file chosen.')); return; }
+      objectUrl = URL.createObjectURL(f);
+      const video = f.type.startsWith('video/');
+      preview.replaceChildren(video ? h('video', { src: objectUrl, controls: true, preload: 'metadata' }) : h('img', { src: objectUrl, alt: 'Preview' }), h('p', { class: 'meta' }, f.type + ' \u00b7 ' + bytes(f.size)));
+      const title = (fieldsBox.querySelector('[name=title]') || {}).value || '';
+      paintFields(video ? 'video' : 'image', title || f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '));
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = file.files && file.files[0];
+      if (!f) return;
+      run(save, async () => {
+        const dims = await probeMedia(f);
+        const saved = await FB.db.saveMedia({ kind: f.type.startsWith('video/') ? 'video' : 'image', ...readMeta(form), ...dims }, f);
+        ui.flash('Uploaded.');
+        go('#/admin/gallery/' + saved.id);
+      });
+    });
+    return h('div', null, h('h2', { class: 'section-title' }, 'Upload media'), form);
+  }
+
+  async function mediaGallery() {
+    const grid = h('ul', { class: 'media-grid' });
+    const more = h('button', { type: 'button', class: 'btn more', hidden: true }, 'Show older media');
+    let offset = 0;
+    async function load() {
+      const rows = await FB.db.listMedia({ limit: MEDIA_PAGE + 1, offset });
+      rows.slice(0, MEDIA_PAGE).forEach((m) => grid.append(h('li', { class: 'media-card' },
+        h('a', { class: 'media-thumb', href: '#/admin/gallery/' + m.id, title: 'Edit ' + m.title }, mediaThumb(m, 'media-thumb-el'), m.kind === 'video' ? h('span', { class: 'media-badge' }, 'Video') : null),
+        h('a', { href: '#/admin/gallery/' + m.id }, h('strong', null, m.title)),
+        h('p', { class: 'meta' }, h('time', { datetime: m.created_at }, FB.fullDate(m.created_at)))))
+      );
+      offset += Math.min(rows.length, MEDIA_PAGE);
+      more.hidden = rows.length <= MEDIA_PAGE;
+    }
+    more.addEventListener('click', () => run(more, load));
+    await load();
+    if (!grid.children.length) return ui.empty('Nothing uploaded yet. Use the Media tab to add images and videos.');
+    return h('div', null,
+      h('p', { class: 'toolbar' }, h('a', { class: 'btn btn-primary', href: '#/admin/media' }, 'Upload media'), ' ', h('span', { class: 'meta' }, 'Newest first, 5 at a time')),
+      grid, more);
+  }
+
+  async function mediaForm(id) {
+    const m = await FB.db.getMedia(id);
+    if (!m) return ui.empty('That media item does not exist.');
+    const link = input('url', m.url.startsWith('data:') ? '(stored in this browser)' : m.url, { readonly: true, 'aria-label': 'Public address' });
+    const copy = h('button', { type: 'button', class: 'btn btn-small' }, 'Copy');
+    copy.addEventListener('click', () => navigator.clipboard.writeText(m.url).then(() => ui.flash('Address copied.'), () => ui.flash('Could not copy.', 'error')));
+    const save = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save changes');
+    const del = h('button', { type: 'button', class: 'btn' }, 'Delete');
+    const dims = [m.width && m.height ? m.width + ' \u00d7 ' + m.height : '', m.duration_seconds ? m.duration_seconds + ' s' : '', m.mime_type, bytes(m.size_bytes)].filter(Boolean).join(' \u00b7 ');
+    const form = h('form', { class: 'form' },
+      h('div', { class: 'media-preview' },
+        m.kind === 'video' ? h('video', { src: m.url, controls: true, preload: 'metadata' }) : h('img', { src: m.url, alt: m.alt_text || m.title }),
+        h('p', { class: 'meta' }, dims)),
+      field('Public address', link), h('p', null, copy),
+      ...mediaFields(m, m.kind),
+      h('p', { class: 'form-actions' }, save, ' ', del, ' ', h('a', { class: 'btn', href: '#/admin/gallery' }, 'Back to Gallery')));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      run(save, async () => {
+        await FB.db.updateMedia(m.id, { ...readMeta(form), kind: m.kind, width: m.width, height: m.height, duration_seconds: m.duration_seconds });
+        ui.flash('Media updated.');
+        go('#/admin/gallery');
+      });
+    });
+    del.addEventListener('click', () => {
+      if (!confirm('Delete "' + m.title + '"? The file is removed, and anything that uses it will lose it.')) return;
+      run(del, async () => { await FB.db.deleteMedia(m.id); ui.flash('Media deleted.'); go('#/admin/gallery'); });
+    });
+    return h('div', null, h('h2', { class: 'section-title' }, 'Edit media'), form);
+  }
+
   /* ---- shell ---- */
-  const TABS = [['posts', 'Posts'], ['drafts', 'Draft'], ['fix', 'Fix'], ['profiles', 'Profiles'], ['groups', 'Groups'], ['categories', 'Categories'], ['data', 'Data'], ['account', 'Account']];
+  const TABS = [['posts', 'Posts'], ['drafts', 'Draft'], ['media', 'Media'], ['gallery', 'Gallery'], ['fix', 'Fix'], ['profiles', 'Profiles'], ['groups', 'Groups'], ['categories', 'Categories'], ['data', 'Data'], ['account', 'Account']];
 
   FB.views.admin = async ([tab, sub]) => {
     if (!FB.auth.isAdmin()) return FB.views.login(); // defense in depth; the router also checks
@@ -624,6 +760,8 @@
     let content;
     if (tab === 'posts') content = sub ? await postForm(sub) : await postsList();
     else if (tab === 'drafts') content = await draftList();
+    else if (tab === 'media') content = await mediaUpload();
+    else if (tab === 'gallery') content = sub ? await mediaForm(sub) : await mediaGallery();
     else if (tab === 'fix') content = await fixList();
     else if (tab === 'profiles') content = sub ? await profileForm(sub) : await profilesList();
     else if (tab === 'groups') content = sub ? await groupForm(sub) : await groupsList();
