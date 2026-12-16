@@ -123,6 +123,73 @@
     };
   }
 
+  function inlinePhrasePara(ctx, prefix, suffix, size, maxW, maxLines, prefixColor, prefixWeight, suffixColor, suffixWeight) {
+    const font = 'normal ' + size + 'px ' + FONT;
+    ctx.font = font;
+    const text = prefix + suffix;
+    let lines = wrap(ctx, text, maxW);
+    if (maxLines && lines.length > maxLines) {
+      lines = lines.slice(0, maxLines);
+      lines[maxLines - 1] = lines[maxLines - 1].slice(0, -2) + '\u2026';
+    }
+    const lh = Math.round(size * 1.32);
+    return {
+      h: lines.length * lh,
+      draw(c, x, y) {
+        let remaining = prefix.length;
+        lines.forEach((line, i) => {
+          const first = line.slice(0, Math.min(remaining, line.length));
+          const rest = line.slice(first.length);
+          let left = x;
+          if (first) {
+            c.font = prefixWeight + ' ' + size + 'px ' + FONT;
+            c.fillStyle = prefixColor;
+            c.fillText(first, left, y + i * lh + size);
+            left += c.measureText(first).width;
+            remaining -= first.length;
+          }
+          if (rest) {
+            c.font = suffixWeight + ' ' + size + 'px ' + FONT;
+            c.fillStyle = suffixColor;
+            c.fillText(rest, left, y + i * lh + size);
+          }
+        });
+      }
+    };
+  }
+
+  function friendPhrasePara(ctx, name, size, maxW) {
+    const measure = (fontSize) => {
+      ctx.font = 'normal ' + fontSize + 'px ' + FONT;
+      const start = ctx.measureText('and ').width;
+      const end = ctx.measureText(' are now friends').width;
+      ctx.font = 'bold ' + fontSize + 'px ' + FONT;
+      const person = ctx.measureText(name).width;
+      return { start, person, end, total: start + person + end };
+    };
+    let fontSize = size;
+    let widths = measure(fontSize);
+    if (widths.total > maxW) {
+      fontSize = Math.max(8, Math.floor(fontSize * maxW / widths.total));
+      widths = measure(fontSize);
+    }
+    return {
+      h: Math.round(fontSize * 1.32),
+      draw(c, x, y) {
+        const baseline = y + fontSize;
+        c.font = 'normal ' + fontSize + 'px ' + FONT;
+        c.fillStyle = '#333';
+        c.fillText('and ', x, baseline);
+        c.font = 'bold ' + fontSize + 'px ' + FONT;
+        c.fillStyle = '#3b5998';
+        c.fillText(name, x + widths.start, baseline);
+        c.font = 'normal ' + fontSize + 'px ' + FONT;
+        c.fillStyle = '#333';
+        c.fillText(' are now friends', x + widths.start + widths.person, baseline);
+      }
+    };
+  }
+
   const mediaSrc = (post) => {
     const m = post.media || {};
     return (m.images && m.images[0] && m.images[0].url) || m.cover || m.image || '';
@@ -190,6 +257,26 @@
     const m = post.media || {};
     return FB.markup.plain(post.body || '', 700) || m.headline || m.text || m.title || '';
   };
+  const shareAction = (post) => {
+    const clean = FB.media.clean(post);
+    if (!clean) return null;
+    if (clean.kind === 'activity') return { kind: 'activity', text: 'is ' + clean.media.action + ' ' + clean.media.object };
+    if (clean.kind === 'wrote') {
+      const ctx = FB.api.ctx;
+      const target = clean.media.to_type === 'group' ? ctx.groups.get(clean.media.to_id) : ctx.profiles.get(clean.media.to_id);
+      const name = target && (target.display_name || target.name);
+      return name ? { kind: 'wrote', text: '@' + name } : null;
+    }
+    if (clean.kind === 'follow') {
+      const target = FB.api.ctx.profiles.get(clean.media.follow_id);
+      return target ? { kind: 'follow', name: target.display_name } : null;
+    }
+    if (clean.kind === 'friend') {
+      const target = FB.api.ctx.profiles.get(clean.media.friend_id);
+      return target ? { kind: 'friend', name: target.display_name } : null;
+    }
+    return null;
+  };
   // Top-level comments in order, each followed by its replies.
   const orderedComments = (post) => {
     const all = post.comments || [];
@@ -242,12 +329,21 @@
     const PAD = 36;
     const INNER = CARD_W - PAD * 2;
     const caption = captionOf(post);
+    const action = shareAction(post);
+    const wroteTo = action && action.kind === 'wrote' ? action : null;
+    const follows = action && action.kind === 'follow' ? action : null;
+    const friends = action && action.kind === 'friend' ? action : null;
+    const headerAction = action && action.kind === 'activity' ? action : null;
 
     // s = type scale, limit = how many comments are drawn, capLines = caption line cap (0 = none).
     const plan = (s, limit, capLines) => {
       const items = [];
+      const actionX = 136;
+      const actionSize = Math.round(26 * s);
+      const actionLine = headerAction ? para(ctx, headerAction.text, actionSize, 'normal', '#333', INNER - actionX) : null;
+      const authorHeaderHeight = actionLine ? Math.max(110, 104 + actionLine.h + 8) : 110;
       items.push({
-        h: 110,
+        h: authorHeaderHeight,
         draw(c, x, y) {
           c.fillStyle = '#fff';
           c.fillRect(x - 3, y - 3, 116, 116);
@@ -263,10 +359,25 @@
           c.font = '26px ' + FONT;
           c.fillStyle = '#808080';
           c.fillText(FB.fullDate(post.created_at), x + 136, y + 88);
+          if (actionLine) {
+            actionLine.draw(c, x + actionX, y + 103);
+          }
         }
       });
       if (post.title) items.push(para(ctx, post.title, Math.round(40 * s), 'bold', '#222', INNER, capLines));
-      if (caption) items.push(para(ctx, caption, Math.round(36 * s), 'normal', '#333', INNER, capLines));
+      if (wroteTo) {
+        const captionSize = Math.round(36 * s);
+        items.push(inlinePhrasePara(ctx, wroteTo.text, caption ? ' ' + caption : '', captionSize, INNER, capLines, '#3b5998', 'bold', '#333', 'normal'));
+      } else if (follows) {
+        const captionSize = Math.round(36 * s);
+        const suffix = ' ' + follows.name;
+        items.push(inlinePhrasePara(ctx, 'follows', suffix, captionSize, INNER, capLines, '#333', 'normal', '#3b5998', 'bold'));
+        if (caption) items.push(para(ctx, caption, captionSize, 'normal', '#333', INNER, capLines));
+      } else if (friends) {
+        const captionSize = Math.round(36 * s);
+        items.push(friendPhrasePara(ctx, friends.name, captionSize, INNER));
+        if (caption) items.push(para(ctx, caption, captionSize, 'normal', '#333', INNER, capLines));
+      } else if (caption) items.push(para(ctx, caption, Math.round(36 * s), 'normal', '#333', INNER, capLines));
       if (mediaImg) {
         const ratio = mediaImg.naturalHeight / mediaImg.naturalWidth;
         if (mediaImg.canvas) {
@@ -430,7 +541,18 @@
     ctx.fillText(author.display_name, 246, 332);
     ctx.font = '30px ' + FONT;
     ctx.fillText('@' + author.handle, 246, 376);
-    para(ctx, post.title || captionOf(post) || 'A post by ' + author.display_name, 34, 'normal', '#fff', W - 120, 2).draw(ctx, 60, 440);
+    const action = shareAction(post);
+    const wroteTo = action && action.kind === 'wrote' ? action : null;
+    const follows = action && action.kind === 'follow' ? action : null;
+    const friends = action && action.kind === 'friend' ? action : null;
+    const snippet = wroteTo
+      ? [wroteTo.text, FB.markup.plain(post.body || '', 700)].filter(Boolean).join(' ')
+      : follows
+      ? 'follows ' + follows.name
+      : friends
+      ? 'and ' + friends.name + ' are now friends'
+      : [action ? action.text : '', post.title || captionOf(post)].filter(Boolean).join('\n');
+    para(ctx, snippet || 'A post by ' + author.display_name, 34, 'normal', '#fff', W - 120, friends ? 1 : 2).draw(ctx, 60, 440);
     ctx.restore();
     const blob = await toBlob(canvas, 'image/jpeg', 0.88);
     return { blob, url: canvas.toDataURL('image/jpeg', 0.85) };
