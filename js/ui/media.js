@@ -347,6 +347,8 @@
         return ui.music(m, post.id);
       case 'checkin':
         return ui.checkin(m);
+      case 'activity':
+        return null;
       case 'friend':
         return ui.friendCard(FB.api.ctx.profiles.get(m.friend_id));
       case 'follow':
@@ -384,6 +386,8 @@
         return ' shared a song';
       case 'checkin':
         return [' checked in at ', h('strong', null, m.place)];
+      case 'activity':
+        return [' is ' + m.action + ' ', h('strong', null, m.object)];
       case 'friend': {
         const f = FB.api.ctx.profiles.get(m.friend_id);
         return f ? [' and ', ui.profileLink(f), ' are now friends'] : ' made a new friend';
@@ -469,6 +473,8 @@
         return ['shared the song ', postLink('\u201c' + m.title + '\u201d')];
       case 'checkin':
         return ['checked in at ', postLink(m.place)];
+      case 'activity':
+        return ['is ', postLink(m.action + ' ' + m.object)];
       case 'friend': {
         const f = FB.api.ctx.profiles.get(m.friend_id);
         return f ? ['and ', ui.profileLink(f), ' ', postLink('are now friends')] : ['made ', postLink('a new friend')];

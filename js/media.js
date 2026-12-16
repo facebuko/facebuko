@@ -21,6 +21,7 @@
     ['carousel', 'Carousel'],
     ['video', 'Video'],
     ['music', 'Music'],
+    ['activity', 'Activity'],
     ['checkin', 'Check-in'],
     ['milestone', 'Milestone'],
     ['friend', 'Friend'],
@@ -45,6 +46,18 @@
     ['festive', '\u{1F389}', 'festive'], ['amused', '\u{1F604}', 'amused'], ['silly', '\u{1F92A}', 'silly'], ['surprised', '\u{1F632}', 'surprised'],
     ['nostalgic', '\u{1F570}\uFE0F', 'nostalgic'], ['hungry', '\u{1F37D}\uFE0F', 'hungry'], ['tired', '\u{1F634}', 'tired'], ['sick', '\u{1F912}', 'sick'], ['distorted', '\u{1FAEA}', 'distorted'],
     ['confused', '\u{1F615}', 'confused'], ['worried', '\u{1F61F}', 'worried'], ['sad', '\u{1F622}', 'sad'], ['angry', '\u{1F620}', 'angry']
+  ];
+  const ACTIVITIES = [
+    ['watching', 'Watching'],
+    ['eating', 'Eating'],
+    ['drinking', 'Drinking'],
+    ['traveling to', 'Traveling to'],
+    ['listening to', 'Listening to'],
+    ['looking for', 'Looking for'],
+    ['reading', 'Reading'],
+    ['playing', 'Playing'],
+    ['supporting', 'Supporting'],
+    ['celebrating', 'Celebrating']
   ];
   const feelingInfo = (id) => {
     const f = FEELINGS.find((x) => x[0] === id);
@@ -231,6 +244,13 @@
         if (!place) throw new Error('Enter the place you checked in to.');
         return { place, address: clip(raw.address, 160) };
       }
+      case 'activity': {
+        const action = ACTIVITIES.some((a) => a[0] === raw.action) ? raw.action : '';
+        const object = clip(raw.object, 120);
+        if (!action) throw new Error('Choose what you are doing.');
+        if (!object) throw new Error('Enter the object or place for this activity.');
+        return { action, object };
+      }
       case 'friend': {
         const id = String(raw.friend_id || '');
         if (!/^[\w-]{8,64}$/.test(id)) throw new Error('Choose who was added as a friend.');
@@ -354,6 +374,8 @@
         return 'shared the song \u201c' + m.title + '\u201d';
       case 'checkin':
         return 'checked in at ' + m.place;
+      case 'activity':
+        return 'is ' + m.action + ' ' + m.object;
       case 'friend':
         return 'now friends with ' + ((nameOf && nameOf(m.friend_id)) || 'a friend');
       case 'follow':
@@ -407,6 +429,7 @@
     BREAKING_ACCENTS,
     CAROUSEL_SHAPES,
     FEELINGS,
+    ACTIVITIES,
     feelingInfo,
     providerName: (p) => PROVIDER_NAMES[p] || p,
     parseEmbed,

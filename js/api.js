@@ -215,6 +215,7 @@
       case 'gallery': return 'added ' + m.images.length + ' new photos';
       case 'video': return 'shared a video';
       case 'music': return 'shared a song';
+      case 'activity': return 'is ' + m.action + ' ' + m.object;
       case 'checkin': return 'checked in at ' + m.place;
       case 'friend': return profile(m.friend_id) ? 'and ' + profile(m.friend_id).display_name + ' are now friends' : 'made a new friend';
       case 'follow': return profile(m.follow_id) ? 'follows ' + profile(m.follow_id).display_name : 'follows someone';

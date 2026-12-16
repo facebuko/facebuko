@@ -215,7 +215,7 @@
     const draft = !existing || isDraft ? h('button', { type: 'button', class: 'btn' }, 'Save as draft') : null;
     const form = h('form', { class: 'form' },
       field('Author (act as)', authorSel, 'Posting as this person, brand or organization. Changing it moves the post, and its activity lines, to that profile.'),
-      field('Post type', kindSel, 'Status is text only. Photo, gallery, video, music, check-in and friend posts can also carry a caption.'),
+      field('Post type', kindSel, 'Status is text only. Media and activity posts can also carry a caption.'),
       field('Title (optional)', input('title', p.title)),
       field('Body / caption', body, 'Markup: **bold**, *italic*, `code`, > quote, - list, #tag, @handle.'),
       h('div', { class: 'field' }, h('span', { class: 'label' }, 'Preview'), preview),

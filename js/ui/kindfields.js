@@ -119,6 +119,12 @@
         rows = [labelled('Place', c.place), labelled('Address', c.address)];
         read = () => ({ place: c.place.value, address: c.address.value });
         break;
+      case 'activity':
+        c.action = choice(FB.media.ACTIVITIES, existing.action || 'watching');
+        c.object = text(existing.object, { placeholder: 'Object or place', maxlength: 120, required: true });
+        rows = [labelled('Activity', c.action), labelled('Object or place', c.object)];
+        read = () => ({ action: c.action.value, object: c.object.value });
+        break;
       case 'friend': {
         const people = [...FB.api.ctx.profiles.values()].filter((p) => p.id !== excludeId).sort((a, b) => a.display_name.localeCompare(b.display_name));
         c.friend = ui.combo({ name: 'friend', value: existing.friend_id || '', placeholder: 'Type a name or @handle\u2026', options: people.map((p) => ({ value: p.id, label: `${p.display_name} (@${p.handle})` })) });
