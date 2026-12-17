@@ -54,6 +54,16 @@
     return x ? x.display_name || x.name : '';
   };
 
+  async function applyAvatarUpdate(post) {
+    if (post.kind !== 'avatar') return;
+    const profile = ctx.profiles.get(post.author_id);
+    if (!profile) throw new Error('The profile for this avatar update no longer exists.');
+    const photo = post.media && post.media.images && post.media.images[0] && post.media.images[0].url;
+    if (!photo || !/^data:image\/(?:png|jpe?g|gif|webp);/i.test(photo)) throw new Error('Upload a profile picture.');
+    await db.saveProfile({ ...profile, photo, photo_source: post.media.cite || null });
+    await api.refreshDirectory();
+  }
+
   api.setMe = function (id) {
     const p = ctx.profiles.get(id);
     if (!p) return;
@@ -160,12 +170,13 @@
   api.profileActivities = async function (profileId, limit = 30) {
     const [own, recent] = await Promise.all([api.activities({ limit, actorId: profileId }), api.activities({ limit: 500 })]);
     const friended = recent.filter((a) => a.verb === 'posted' && a.post && a.post.media && ((a.post.kind === 'friend' && a.post.media.friend_id === profileId) || (a.post.kind === 'follow' && a.post.media.follow_id === profileId)));
+    const tagged = recent.filter((a) => a.verb === 'posted' && a.actor.id !== profileId && a.post && a.post.media && Array.isArray(a.post.media.tagged) && a.post.media.tagged.includes(profileId));
     const received = recent.filter((a) => a.actor.id !== profileId && a.post && (
       (['commented', 'replied', 'liked'].includes(a.verb) && a.post.author_id === profileId) ||
       (a.verb === 'liked' && a.comment && a.comment.author_id === profileId) ||
       (a.verb === 'replied' && a.parent && a.parent.author_id === profileId)));
     const seen = new Set();
-    const all = [...own, ...friended, ...received]
+    const all = [...own, ...friended, ...tagged, ...received]
       .filter((a) => !seen.has(a.id) && seen.add(a.id))
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     const out = all.slice(0, limit);
@@ -212,6 +223,7 @@
     const profile = (id) => ctx.profiles.get(id);
     switch (c.kind) {
       case 'photo': return 'added a new photo';
+      case 'avatar': return 'has updated their profile picture';
       case 'gallery': return 'added ' + m.images.length + ' new photos';
       case 'video': return 'shared a video';
       case 'music': return 'shared a song';
@@ -374,6 +386,7 @@
     let post = await db.savePost(row);
     // The slug needs the post id, so it is saved right after the first save.
     post = await db.savePost({ ...row, id: post.id, ...seoFields({ ...row, id: post.id }) });
+    await applyAvatarUpdate(post);
     await db.addActivity({ actor_id: post.author_id, verb: 'posted', target_type: 'post', target_id: post.id, post_id: post.id, created_at: post.created_at });
     await citeActivity(post);
     const full = (await hydrate([post]))[0];
@@ -407,6 +420,10 @@
     if (kind === 'follow') {
       if (!ctx.profiles.has(clean.follow_id)) throw new Error('That profile no longer exists.');
       if (clean.follow_id === authorId) throw new Error('A profile cannot follow itself.');
+    }
+    for (const id of clean.tagged || []) {
+      if (!ctx.profiles.has(id)) throw new Error('A tagged profile no longer exists.');
+      if (id === authorId) throw new Error('The author cannot tag themselves.');
     }
     if (kind === 'join' && !ctx.groups.has(clean.group_id)) throw new Error('That group no longer exists.');
     if (kind === 'wrote') {
@@ -496,6 +513,7 @@
     };
     // The slug follows the title, so an edited post gets a new address (old ones redirect, see worker/index.js).
     const saved = await db.savePost({ ...row, ...seoFields({ ...row, slug: null }) });
+    await applyAvatarUpdate(saved);
     // Publishing a draft is when the post first shows up in the activity ticker.
     const wasDraft = !!(prior && prior.media && prior.media.draft);
     // Acting as a different profile moves the post's activity lines to that profile.

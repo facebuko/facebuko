@@ -184,6 +184,19 @@
           h('p', null, ui.profileLink(me), ' and ', ui.profileLink(a.actor), ' ', h('a', { href: '#/post/' + a.post.id }, 'are now friends')),
           h('p', { class: 'meta' }, ui.timeEl(a.created_at))));
     }
+    if (a.verb === 'posted' && a.post && viewerId && a.actor.id !== viewerId && a.post.media && Array.isArray(a.post.media.tagged) && a.post.media.tagged.includes(viewerId) && ctx.profiles.has(viewerId)) {
+      const c = FB.media.clean(a.post);
+      const mine = ctx.profiles.get(viewerId);
+      const others = c && FB.media.TAGGABLE.includes(c.kind) ? ui.taggedProfiles(c.media).filter((p) => p.id !== viewerId) : [];
+      if (c && FB.media.TAGGABLE.includes(c.kind) && ui.taggedProfiles(c.media).some((p) => p.id === viewerId)) {
+        const noun = h('a', { href: '#/post/' + a.post.id }, c.kind);
+        const total = others.length + 1;
+        const names = total === 1 ? [ui.profileLink(mine)] : ui.taggedNames([mine, ...others]);
+        const tail = total === 1 ? [' was tagged in a ', noun, ' by ', ui.profileLink(a.actor)] : [' were tagged in a ', noun];
+        return h('li', { class: 'activity' }, ui.avatar(mine, 'xs'),
+          h('div', { class: 'activity-text' }, h('p', null, ...names, ...tail), h('p', { class: 'meta' }, ui.timeEl(a.created_at))));
+      }
+    }
     if (a.verb === 'cover') {
       return h('li', { class: 'activity' }, ui.avatar(a.actor, 'xs'),
         h('div', { class: 'activity-text' }, h('p', null, ui.profileLink(a.actor), ' uploads a cover photo from ', ui.citeLink(a.source_url)), h('p', { class: 'meta' }, ui.timeEl(a.created_at))));

@@ -17,6 +17,7 @@
     ['quote', 'Quote'],
     ['breaking', 'Breaking News'],
     ['photo', 'Photo'],
+    ['avatar', 'Avatar update'],
     ['gallery', 'Gallery'],
     ['carousel', 'Carousel'],
     ['video', 'Video'],
@@ -32,6 +33,9 @@
   const KIND_IDS = KINDS.map((k) => k[0]);
   const SHARE_WHAT = ['post', 'photo', 'gallery', 'link'];
   const MAX_GALLERY = 24;
+  // Media posts that can tag people or pages: media.tagged is a list of profile ids.
+  const TAGGABLE = ['photo', 'video', 'gallery', 'carousel'];
+  const MAX_TAGGED = 50;
   const QUOTE_MAX = 200;
   const QUOTE_BACKGROUNDS = 8;
   const BREAKING_ACCENTS = [['red', 'Red'], ['blue', 'Blue'], ['gold', 'Gold']];
@@ -184,6 +188,11 @@
   function normalize(kind, raw) {
     raw = raw || {};
     const out = normalizeKind(kind, raw);
+    if (TAGGABLE.includes(kind)) {
+      const list = Array.isArray(raw.tagged) ? raw.tagged : String(raw.tagged || '').split(',');
+      const tagged = [...new Set(list.map((v) => String(v).trim()).filter((v) => /^[\w-]{8,64}$/.test(v)))].slice(0, MAX_TAGGED);
+      if (tagged.length) out.tagged = tagged;
+    }
     const given = clip(raw.cite, 2000);
     if (given) {
       out.cite = citeLink(given);
@@ -200,9 +209,11 @@
     switch (kind) {
       case 'status':
         return {};
-      case 'photo': {
+      case 'photo':
+      case 'avatar': {
         const url = imageUrl(raw.url || (Array.isArray(raw.images) && raw.images[0] && raw.images[0].url));
         if (!url) throw new Error('Upload a photo.');
+        if (kind === 'avatar' && !/^data:image\/(?:png|jpe?g|gif|webp);/i.test(url)) throw new Error('Upload a profile picture.');
         return { images: [{ url, alt: clip(raw.alt || (raw.images && raw.images[0] && raw.images[0].alt), 200) }] };
       }
       case 'gallery': {
@@ -364,6 +375,8 @@
     switch (c.kind) {
       case 'photo':
         return 'added a photo';
+      case 'avatar':
+        return 'updated their profile picture';
       case 'gallery':
         return 'added ' + m.images.length + ' photos';
       case 'carousel':
@@ -423,6 +436,7 @@
     missingFields,
     KINDS,
     MAX_GALLERY,
+    TAGGABLE,
     QUOTE_MAX,
     QUOTE_BACKGROUNDS,
     MILESTONES,

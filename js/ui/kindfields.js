@@ -20,6 +20,38 @@
     ['duo', 'Two portrait photos side by side, same height']
   ];
 
+  // "Tagged (optional)": the people and pages in a photo, video, gallery or carousel. A hidden field holds the
+  // ids (comma separated) so drafts can save and restore them.
+  function taggedPicker(existing, excludeId) {
+    const store = h('input', { type: 'hidden', value: (existing.tagged || []).join(',') });
+    const chips = h('div', { class: 'chips' });
+    const box = h('input', { type: 'text', autocomplete: 'off', placeholder: 'Type a name or @handle\u2026' });
+    box.id = FB.nextId('mf');
+    const ids = () => store.value.split(',').filter((id) => FB.api.ctx.profiles.has(id));
+    const paint = () => chips.replaceChildren(...ids().map((id) => {
+      const p = FB.api.ctx.profiles.get(id);
+      return h('span', { class: 'chip' }, p.display_name, ' ',
+        h('button', { type: 'button', class: 'chip-x', 'aria-label': 'Remove ' + p.display_name, onclick: () => { store.value = ids().filter((x) => x !== id).join(','); paint(); } }, '\u00d7'));
+    }));
+    store.addEventListener('input', paint);
+    paint();
+    ui.suggest(box, {
+      items: (q) => {
+        const n = q.trim().toLowerCase().replace(/^@/, '');
+        const have = ids();
+        return [...FB.api.ctx.profiles.values()]
+          .filter((p) => p.id !== excludeId && !have.includes(p.id) && (!n || (p.display_name + ' ' + p.handle).toLowerCase().includes(n)))
+          .sort((a, b) => a.display_name.localeCompare(b.display_name))
+          .map((p) => ({ label: p.display_name, detail: '@' + p.handle, id: p.id }));
+      },
+      pick: (it) => { store.value = [...ids(), it.id].join(','); box.value = ''; paint(); }
+    });
+    box.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+    const el = h('div', { class: 'field' }, h('label', { for: box.id }, 'Tagged (optional)'), chips, box, store,
+      h('small', { class: 'hint' }, 'The people or pages in this post. Each one gets "was tagged" in their Recent Activity.'));
+    return { el, ids };
+  }
+
   ui.kindFields = function (kind, media, { excludeId } = {}) {
     const existing = (media && Object.keys(media).length && (FB.media.clean({ kind, media }) || {}).media) || {};
     const first = (existing.images && existing.images[0]) || {};
@@ -28,24 +60,28 @@
     let read = () => ({});
 
     switch (kind) {
-      case 'photo': {
+      case 'photo':
+      case 'avatar': {
         // Uploaded, not linked. A hidden field holds the image so drafts can save and restore it;
         // a photo saved earlier as a link is kept until removed or replaced.
         c.url = h('input', { type: 'hidden', value: first.url || '' });
         c.alt = text(first.alt, { placeholder: 'Describe the photo (for screen readers)' });
         const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif' });
         const preview = h('span', { class: 'photo-preview' });
-        const paint = () => preview.replaceChildren(c.url.value ? h('img', { class: 'cover-preview', src: c.url.value, alt: 'Photo preview', width: 120 }) : '');
+        const paint = () => preview.replaceChildren(c.url.value ? h('img', { class: 'cover-preview', src: c.url.value, alt: kind === 'avatar' ? 'Profile picture preview' : 'Photo preview', width: 120 }) : '');
         paint();
         c.url.addEventListener('input', paint);
         file.addEventListener('change', () => {
           if (!file.files[0]) return;
-          ui.fitImage(file.files[0], 1200).then((url) => { c.url.value = url; paint(); }, (e) => ui.flash(e.message, 'error'));
+          const image = kind === 'avatar' ? ui.squareImage(file.files[0], 400) : ui.fitImage(file.files[0], 1200);
+          image.then((url) => { c.url.value = url; paint(); }, (e) => ui.flash(e.message, 'error'));
         });
         const clear = h('button', { type: 'button', class: 'btn btn-small' }, 'Remove photo');
         clear.addEventListener('click', () => { c.url.value = ''; file.value = ''; paint(); });
         rows = [
-          labelled('Photo', file, 'Uploaded and stored with the post. The source is the post\u2019s Source (optional) field.'),
+          labelled(kind === 'avatar' ? 'Profile picture' : 'Photo', file, kind === 'avatar'
+            ? 'Uploaded, cropped square and saved as the author\u2019s profile picture as well as in this post.'
+            : 'Uploaded and stored with the post. The source is the post\u2019s Source (optional) field.'),
           h('div', { class: 'field' }, preview, ' ', clear, c.url),
           labelled('Photo description', c.alt)
         ];
@@ -283,6 +319,12 @@
       }
       default:
         break;
+    }
+    if (FB.media.TAGGABLE.includes(kind)) {
+      const picker = taggedPicker(existing, excludeId);
+      const own = read;
+      rows = [...rows, picker.el];
+      read = () => ({ ...own(), tagged: picker.ids() });
     }
     return { el: h('div', { class: 'kind-fields' }, rows), read };
   };

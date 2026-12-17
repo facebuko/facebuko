@@ -339,6 +339,7 @@
     const m = c.media;
     switch (c.kind) {
       case 'photo':
+      case 'avatar':
       case 'gallery':
         return ui.gallery(m.images, { layout: m.layout, label: post.author.display_name });
       case 'video':
@@ -370,14 +371,34 @@
     }
   };
 
-  // Text after the author's name in a post header ("checked in at ...").
+  // The existing profiles tagged in a photo, video, gallery or carousel (media.tagged).
+  ui.taggedProfiles = (media) => ((media && media.tagged) || []).map((id) => FB.api.ctx.profiles.get(id)).filter(Boolean);
+
+  // "Maria", "Maria and Juan", "Maria and 2 more friends": the first profile is named first.
+  ui.taggedNames = function (profiles) {
+    const first = ui.profileLink(profiles[0]);
+    if (profiles.length === 1) return [first];
+    if (profiles.length === 2) return [first, ' and ', ui.profileLink(profiles[1])];
+    return [first, ' and ' + (profiles.length - 1) + ' more friends'];
+  };
+
+  // Text after the author's name in a post header ("checked in at ..."); tagged people follow as "with ...".
   ui.postAction = function (post) {
+    const base = postActionBase(post);
+    const c = FB.media.clean(post);
+    const tagged = base && c && FB.media.TAGGABLE.includes(c.kind) ? ui.taggedProfiles(c.media) : [];
+    return tagged.length ? [base, ' with ', ...ui.taggedNames(tagged)] : base;
+  };
+
+  const postActionBase = function (post) {
     const c = FB.media.clean(post);
     if (!c) return null;
     const m = c.media;
     switch (c.kind) {
       case 'photo':
         return ' added a new photo';
+      case 'avatar':
+        return ' has updated their profile picture';
       case 'gallery':
         return ' added ' + m.images.length + ' new photos';
       case 'video':
@@ -440,6 +461,10 @@
       return parts;
     }
     const m = c.media;
+    if (FB.media.TAGGABLE.includes(c.kind)) {
+      const tagged = ui.taggedProfiles(m);
+      if (tagged.length) return ['tagged ', ...ui.taggedNames(tagged), ' in a ', postLink(c.kind)];
+    }
     switch (c.kind) {
       case 'wrote': {
         const to = writtenTo(m);
@@ -465,6 +490,8 @@
         return ['shared a ', postLink(m.what), ' from ' + m.source];
       case 'photo':
         return ['added a ', postLink('photo')];
+      case 'avatar':
+        return ['has updated ', postLink('their profile picture'), '.'];
       case 'gallery':
         return ['added ', postLink(m.images.length + ' photos')];
       case 'video':

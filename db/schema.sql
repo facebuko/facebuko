@@ -68,7 +68,8 @@ create table posts (
   slug        text,                       -- readable address: /p/<slug> (/p/<post id> redirects to it)
   body        text not null default '',  -- Facebuko markup (see js/markup.js); may be empty for media posts
   tags        text[] not null default '{}',
-  -- Post type. photo/gallery: media.images; video: media.provider/ref/orientation
+  -- Post type. photo/avatar/gallery: media.images; avatar also updates the author's profile picture;
+  -- video: media.provider/ref/orientation
   -- (embeds only, nothing is uploaded); music: media.title/artist/album/cover/audio_url/link;
   -- checkin: media.place/address; friend: media.friend_id ("X added Y as a friend");
   -- share: media.what/url/source/title/excerpt/images ("X shared a photo from <source>");
@@ -78,7 +79,7 @@ create table posts (
   -- feeling: media.feeling, an id from a fixed list in js/media.js ("X is ðŸ˜Š feeling happy");
   -- activity: media.action/object ("X is watching <object>" or "X is traveling to <place>");
   -- carousel: media.images (2 to 24 links) + media.shape (square | portrait | landscape thumbnail frame).
-  kind        text not null default 'status' check (kind in ('status', 'feeling', 'wrote', 'quote', 'breaking', 'photo', 'gallery', 'carousel', 'video', 'music', 'activity', 'checkin', 'milestone', 'friend', 'follow', 'join', 'share')),
+  kind        text not null default 'status' check (kind in ('status', 'feeling', 'wrote', 'quote', 'breaking', 'photo', 'avatar', 'gallery', 'carousel', 'video', 'music', 'activity', 'checkin', 'milestone', 'friend', 'follow', 'join', 'share')),
   media       jsonb not null default '{}'::jsonb,
   -- Profiles (people and pages) tagged with @handle in the text; the tagged profile's timeline shows the post.
   mentions    uuid[] not null default '{}',
