@@ -384,10 +384,18 @@
         if (img) {
           cropFill(c, img, x, y, w, w);
           const o = c.createLinearGradient(0, y, 0, y + w);
-          o.addColorStop(0, 'rgba(3, 8, 24, .55)');
-          o.addColorStop(1, 'rgba(3, 8, 24, .78)');
+          o.addColorStop(0, 'rgba(3, 8, 24, .6)');
+          o.addColorStop(1, 'rgba(3, 8, 24, .82)');
           c.fillStyle = o;
           c.fillRect(x, y, w, w);
+          // a subtle extra shade behind the headline so white text stays readable on bright photos
+          const band = c.createLinearGradient(0, y + w * 0.15, 0, y + w * 0.9);
+          band.addColorStop(0, 'rgba(0, 0, 0, 0)');
+          band.addColorStop(0.35, 'rgba(0, 0, 0, .28)');
+          band.addColorStop(0.65, 'rgba(0, 0, 0, .28)');
+          band.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          c.fillStyle = band;
+          c.fillRect(x, y + w * 0.15, w, w * 0.75);
         }
         c.textAlign = 'left';
         c.textBaseline = 'alphabetic';
