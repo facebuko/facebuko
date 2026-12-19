@@ -150,8 +150,10 @@
       h('span', { class: 'video-provider' }, name),
       h('span', { class: 'video-hint' }, 'Click to load the video'));
     const frame = h('div', { class: `video video-${m.orientation} video-${m.provider}` }, play);
-    play.addEventListener('click', () => {
-      const player = h('iframe', {
+    const toggle = h('button', { type: 'button', class: 'video-toggle', hidden: true }, 'Stop');
+    let player = null;
+    const start = () => {
+      player = h('iframe', {
         src: FB.media.embedSrc(m, true),
         title: name + ' video',
         allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen',
@@ -159,11 +161,29 @@
         referrerpolicy: 'strict-origin-when-cross-origin',
         sandbox: 'allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox'
       });
-      play.replaceWith(player);
-      player.focus();
-    });
+      frame.replaceChildren(player);
+      toggle.hidden = false;
+      toggle.textContent = 'Stop';
+    };
+    // The embed has no play/stop controls for the page, so Stop removes the player and Replay loads it again.
+    const stop = () => {
+      player = null;
+      frame.replaceChildren(play);
+      toggle.textContent = 'Replay';
+    };
+    play.addEventListener('click', () => { start(); player.focus(); });
+    toggle.addEventListener('click', () => (player ? stop() : start()));
+    // Plays by itself once, when the video first scrolls into view (the first posts are above the fold).
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        io.disconnect();
+        if (!player && frame.isConnected) start();
+      }, { threshold: 0.6 });
+      io.observe(frame);
+    }
     return h('div', { class: 'video-wrap' }, frame,
-      h('p', { class: 'video-link meta' }, h('a', { href: FB.media.watchUrl(m), target: '_blank', rel: 'noopener noreferrer nofollow' }, 'Open on ' + name)));
+      h('p', { class: 'video-link meta' }, h('a', { href: FB.media.watchUrl(m), target: '_blank', rel: 'noopener noreferrer nofollow' }, 'Open on ' + name), toggle));
   };
 
   /* ---------------- music (2011 attachment: art with play icon, text beside it) ---------------- */

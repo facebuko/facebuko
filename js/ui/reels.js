@@ -21,6 +21,7 @@
   const FADE = 0.3;
   const HOLD_POST = 1; // shortest time the post or a comment stays before the next one, however little there is to read
   const HOLD_NEXT = 0.8;
+  const VIDEO_HOLD = 5; // time a video post's player card stays before the comments
   const HOLD_END = 2.5;
   const HOLD_MAX = 8;
   const READ_WPS = 4; // reading speed in words per second (about 240 a minute) plus a beat to take in the picture
@@ -136,6 +137,7 @@
     const typeLen = [];
     const comps = [];
     let cur = hold(postText, postPic, HOLD_POST);
+    if (post.kind === 'video' && post.media && post.media.provider) cur += VIDEO_HOLD * speed; // the video "plays", then the comments start
     // A carousel is swiped through slide by slide, then rests a moment on the last one before the comments start.
     const swipes = [];
     if (t.carousel) {
@@ -192,7 +194,7 @@
     });
     // The card's top edge is fixed by the tallest it gets; the post then stays where it is.
     const top = Math.round((H - Math.min(peak, avail)) / 2);
-    return { bg, plan, head, foot, at, typeAt, typeLen, comps, hide, top, seconds, swipes, car: t.carousel, stats: new Map(), moreH };
+    return { bg, plan, head, foot, rows, at, typeAt, typeLen, comps, hide, top, seconds, swipes, car: t.carousel, stats: new Map(), moreH };
   }
 
   // One frame at time t (seconds).
@@ -279,6 +281,49 @@
     });
   }
 
+  // Keyboard clicks for the typing animation, plus a soft pop when the comment is sent.
+  // Rendered in real time into a stream that is recorded together with the canvas.
+  function typingAudio(s) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !s.typeAt.some((v) => v !== undefined)) return null;
+    try {
+      const ac = new AC();
+      const dest = ac.createMediaStreamDestination();
+      const click = (when, f, vol, dur) => {
+        const o = ac.createOscillator();
+        const g = ac.createGain();
+        o.type = 'square';
+        o.frequency.value = f;
+        g.gain.setValueAtTime(vol, when);
+        g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+        o.connect(g);
+        g.connect(dest);
+        o.start(when);
+        o.stop(when + dur + 0.01);
+      };
+      return {
+        track: dest.stream.getAudioTracks()[0],
+        // Called as the recording starts, so offsets line up with the video clock.
+        schedule() {
+          const base = ac.currentTime + 0.05;
+          s.rows.forEach((r, i) => {
+            if (s.typeAt[i] === undefined) return;
+            const start = s.typeAt[i] + FADE;
+            const span = s.typeLen[i] - FADE;
+            const n = r.text.length;
+            for (let k = 0; k < n; k++) {
+              if (/\s/.test(r.text[k]) && k && Math.random() < 0.3) continue;
+              const jitter = (Math.random() - 0.5) * 0.01;
+              click(base + start + (k / n) * span + jitter, 1400 + Math.random() * 900, 0.05 + Math.random() * 0.03, 0.03);
+            }
+            click(base + s.at[i] - PRESS, 520, 0.09, 0.12);
+          });
+        },
+        close() { ac.close().catch(() => {}); }
+      };
+    } catch (e) { return null; }
+  }
+
   async function render(post, opts) {
     const o = opts || {};
     const format = supportedFormat();
@@ -293,6 +338,8 @@
     const ctx = canvas.getContext('2d');
     frame(ctx, s, 0);
     const stream = canvas.captureStream(FPS);
+    const audio = typingAudio(s);
+    if (audio && audio.track) stream.addTrack(audio.track);
     const rec = new MediaRecorder(stream, { mimeType: format.mime, videoBitsPerSecond: BITRATE });
     const chunks = [];
     rec.addEventListener('dataavailable', (e) => { if (e.data && e.data.size) chunks.push(e.data); });
@@ -300,7 +347,7 @@
     return new Promise((resolve, reject) => {
       let timer = null;
       let cancelled = false;
-      const stop = () => { clearInterval(timer); stream.getTracks().forEach((tr) => tr.stop()); };
+      const stop = () => { clearInterval(timer); if (audio) audio.close(); stream.getTracks().forEach((tr) => tr.stop()); };
       rec.addEventListener('error', (e) => { stop(); reject((e && e.error) || new Error('The video could not be recorded.')); });
       rec.addEventListener('stop', () => {
         stop();
@@ -309,6 +356,7 @@
       });
       if (o.signal) o.signal.addEventListener('abort', () => { cancelled = true; if (rec.state !== 'inactive') rec.stop(); else { stop(); reject(abortError()); } });
       rec.start(1000);
+      if (audio) audio.schedule();
       const t0 = performance.now();
       // A timer rather than requestAnimationFrame, which a background tab stops completely.
       timer = setInterval(() => {

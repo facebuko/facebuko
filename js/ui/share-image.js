@@ -300,7 +300,8 @@
   const shareAction = (post) => {
     const clean = FB.media.clean(post);
     if (!clean) return null;
-    if (clean.kind === 'activity') return { kind: 'activity', text: 'is ' + clean.media.action + ' ' + clean.media.object };
+    if (clean.kind === 'activity') return { kind: 'activity', text: 'is ' + clean.media.action + ' ' + clean.media.object, action: clean.media.action, object: clean.media.object };
+    if (clean.kind === 'checkin') return { kind: 'checkin', text: 'checked in at ' + clean.media.place, place: clean.media.place, address: clean.media.address };
     if (clean.kind === 'wrote') {
       const ctx = FB.api.ctx;
       const target = clean.media.to_type === 'group' ? ctx.groups.get(clean.media.to_id) : ctx.profiles.get(clean.media.to_id);
@@ -310,6 +311,10 @@
     if (clean.kind === 'follow') {
       const target = FB.api.ctx.profiles.get(clean.media.follow_id);
       return target ? { kind: 'follow', name: target.display_name, profile: target } : null;
+    }
+    if (clean.kind === 'join') {
+      const g = FB.api.ctx.groups.get(clean.media.group_id);
+      return g ? { kind: 'join', name: g.name, text: 'joined the ' + g.name + ' group', profile: asProfile(g), members: (FB.api.ctx.membersOf.get(g.id) || []).length } : null;
     }
     if (clean.kind === 'friend') {
       const target = FB.api.ctx.profiles.get(clean.media.friend_id);
@@ -465,7 +470,7 @@
     const breaking = (FB.media.clean(post) || {}).kind === 'breaking' ? FB.media.clean(post).media : null;
     const shared = (FB.media.clean(post) || {}).kind === 'share' ? FB.media.clean(post).media : null;
     const breakingImg = breaking && breaking.image ? await load(breaking.image) : null;
-    const friendTarget = ['friend', 'follow'].includes((shareAction(post) || {}).kind) ? shareAction(post).profile : null;
+    const friendTarget = ['friend', 'follow', 'join'].includes((shareAction(post) || {}).kind) ? shareAction(post).profile : null;
     const [avatarImg, single, gallery, friendImg] = await Promise.all([load(ui.photoOf(author)), load(mediaSrc(post)), galleryImage(post, 1000), friendTarget ? load(ui.photoOf(friendTarget)) : null]);
     const mediaImg = gallery ? { naturalWidth: gallery.width, naturalHeight: gallery.height, canvas: gallery } : single;
     const comments = orderedComments(post);
@@ -483,11 +488,15 @@
     const caption = captionOf(post);
     const action = shareAction(post);
     const wroteTo = action && action.kind === 'wrote' ? action : null;
-    const follows = action && action.kind === 'follow' ? action : null;
+    const follows = action && (action.kind === 'follow' || action.kind === 'join') ? action : null;
     const friends = action && action.kind === 'friend' ? action : null;
-    const headerAction = action && action.kind === 'activity' ? action : null;
-    // "A and B" / "A follows B" in the header, names bold blue.
+    const headerAction = null;
+    const checkin = action && action.kind === 'checkin' ? action : null;
+    // "A and B" / "A follows B" / "A joined the G group" in the header, names bold blue.
     const headParts = friends ? [[author.display_name, 'bold'], [' and ', 'normal'], [friends.name, 'bold']]
+      : action && action.kind === 'activity' ? [[author.display_name, 'bold'], [' is ' + action.action + ' ', 'normal'], [action.object, 'strong']]
+      : checkin ? [[author.display_name, 'bold'], [' checked in at ', 'normal'], [checkin.place, 'strong']]
+      : follows && follows.kind === 'join' ? [[author.display_name, 'bold'], [' joined the ', 'normal'], [follows.name, 'bold'], [' group', 'normal']]
       : follows ? [[author.display_name, 'bold'], [' follows ', 'normal'], [follows.name, 'bold']] : null;
 
     // s = type scale, limit = how many comments are drawn, capLines = caption line cap (0 = none).
@@ -525,13 +534,13 @@
           if (headParts) {
             const room = INNER - actionX;
             const parts = headParts;
-            const widthAt = (fs) => parts.reduce((n, [t, w]) => ((c.font = w + ' ' + fs + 'px ' + FONT), n + c.measureText(t).width), 0);
+            const widthAt = (fs) => parts.reduce((n, [t, w]) => ((c.font = (w === 'normal' ? 'normal' : 'bold') + ' ' + fs + 'px ' + FONT), n + c.measureText(t).width), 0);
             let fs = 38;
             const total = widthAt(fs);
             if (total > room) fs = Math.max(14, Math.floor((fs * room) / total));
             let left = x + actionX;
             parts.forEach(([t, w]) => {
-              c.font = w + ' ' + fs + 'px ' + FONT;
+              c.font = (w === 'normal' ? 'normal' : 'bold') + ' ' + fs + 'px ' + FONT;
               c.fillStyle = w === 'bold' ? '#3b5998' : '#333';
               c.fillText(t, left, y + 48);
               left += c.measureText(t).width;
@@ -558,7 +567,7 @@
         if (caption) items.push(para(ctx, caption, captionSize, 'normal', '#333', INNER, capLines));
         // The followed profile's card, as in the feed: photo, name, tagline and location.
         const t = follows.profile;
-        const tl = [t.tagline, t.location].filter(Boolean).map((v) => para(ctx, v, Math.round(26 * s), 'normal', '#808080', INNER - 160, 2));
+        const tl = [follows.kind === 'join' ? FB.plural(follows.members, 'member') + (t.location ? ' \u00b7 ' + t.location : '') : '', follows.kind === 'join' ? '' : t.tagline, follows.kind === 'join' ? t.tagline : t.location].filter(Boolean).map((v) => para(ctx, v, Math.round(26 * s), 'normal', '#808080', INNER - 160, 2));
         const nameSize = Math.round(36 * s);
         const ch = Math.max(110, 52 + tl.reduce((n, p) => n + p.h, 0)) + 32;
         items.push({
@@ -577,6 +586,61 @@
             c.fillText(t.display_name, x + 144, y + 16 + nameSize);
             let ty = y + 16 + Math.round(nameSize * 1.32) + 4;
             tl.forEach((p) => { p.draw(c, x + 144, ty); ty += p.h; });
+          }
+        });
+      } else if (checkin) {
+        const captionSize = Math.round(36 * s);
+        if (caption) items.push(para(ctx, caption, captionSize, 'normal', '#333', INNER, capLines));
+        // The feed's check-in card: a small map with a pin, then the place and address.
+        const mapW = 200;
+        const pl = para(ctx, checkin.place, Math.round(34 * s), 'bold', '#3b5998', INNER - mapW - 40, 2);
+        const al = checkin.address ? para(ctx, checkin.address, Math.round(26 * s), 'normal', '#808080', INNER - mapW - 40, 2) : null;
+        const ch = Math.max(150, pl.h + (al ? al.h : 0) + 40);
+        items.push({
+          h: ch,
+          draw(c, x, y) {
+            c.fillStyle = '#f7f7f7';
+            c.fillRect(x, y, INNER, ch);
+            c.save();
+            c.beginPath();
+            c.rect(x, y, mapW, ch);
+            c.clip();
+            c.fillStyle = '#dfe8d2';
+            c.fillRect(x, y, mapW, ch);
+            c.strokeStyle = 'rgba(255,255,255,.75)';
+            c.lineWidth = 4;
+            for (let gx = x; gx < x + mapW; gx += 44) { c.beginPath(); c.moveTo(gx, y); c.lineTo(gx, y + ch); c.stroke(); }
+            for (let gy = y; gy < y + ch; gy += 44) { c.beginPath(); c.moveTo(x, gy); c.lineTo(x + mapW, gy); c.stroke(); }
+            c.strokeStyle = '#b6d2ee';
+            c.lineWidth = 24;
+            c.beginPath();
+            c.moveTo(x + mapW * 0.3, y);
+            c.lineTo(x + mapW * 0.7, y + ch);
+            c.stroke();
+            // Pin: a teardrop with a white centre.
+            const px = x + mapW / 2;
+            const py = y + ch / 2 - 6;
+            c.fillStyle = '#d4302b';
+            c.strokeStyle = '#fff';
+            c.lineWidth = 4;
+            c.beginPath();
+            c.arc(px, py, 24, Math.PI * 0.8, Math.PI * 2.2);
+            c.lineTo(px, py + 46);
+            c.closePath();
+            c.fill();
+            c.stroke();
+            c.fillStyle = '#fff';
+            c.beginPath();
+            c.arc(px, py, 8, 0, Math.PI * 2);
+            c.fill();
+            c.restore();
+            c.strokeStyle = '#d8dfea';
+            c.lineWidth = 2;
+            c.strokeRect(x + 1, y + 1, INNER - 2, ch - 2);
+            const total = pl.h + (al ? al.h : 0);
+            let ty = y + (ch - total) / 2;
+            pl.draw(c, x + mapW + 24, ty);
+            if (al) al.draw(c, x + mapW + 24, ty + pl.h);
           }
         });
       } else if (friends) {
@@ -613,6 +677,46 @@
               c.restore();
             });
             c.restore();
+          }
+        });
+      } else if (post.kind === 'video' && post.media && post.media.provider) {
+        // No video file is reachable (the player is a third-party embed), so a player card stands in for it.
+        const orient = post.media.orientation;
+        const ratio = { portrait: 16 / 9, landscape: 9 / 16, wide: 9 / 16, square: 1, fourfive: 5 / 4 }[orient] || 9 / 16;
+        const vh = Math.min(Math.round(INNER * ratio), Math.round(780 * s));
+        const vw = Math.round(vh / ratio);
+        const pname = FB.media.providerName(post.media.provider);
+        items.push({
+          h: vh,
+          draw(c, x, y) {
+            const left = x + (INNER - vw) / 2;
+            const grad = c.createLinearGradient(left, y, left + vw, y + vh);
+            grad.addColorStop(0, '#2b2b2b');
+            grad.addColorStop(1, '#0d0d0d');
+            c.save();
+            roundRect(c, left, y, vw, vh, 14);
+            c.clip();
+            c.fillStyle = grad;
+            c.fillRect(left, y, vw, vh);
+            c.restore();
+            const cx = left + vw / 2;
+            const cy = y + vh / 2;
+            c.fillStyle = 'rgba(255,255,255,.18)';
+            c.beginPath();
+            c.arc(cx, cy, 80, 0, Math.PI * 2);
+            c.fill();
+            c.fillStyle = '#fff';
+            c.beginPath();
+            c.moveTo(cx - 20, cy - 36);
+            c.lineTo(cx + 40, cy);
+            c.lineTo(cx - 20, cy + 36);
+            c.closePath();
+            c.fill();
+            c.textAlign = 'center';
+            c.textBaseline = 'alphabetic';
+            c.font = 'bold 32px ' + FONT;
+            c.fillText(pname, cx, cy + 140);
+            c.textAlign = 'left';
           }
         });
       } else if (mediaImg) {
