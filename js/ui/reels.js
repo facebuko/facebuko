@@ -106,7 +106,7 @@
     const typer = settings && 'typer' in settings ? settings.typer : post.author.id || post.author.handle;
     const K = ui.shareImages.kit;
     const probe = document.createElement('canvas').getContext('2d');
-    const avail = H - MARGIN * 2;
+    const avail = Math.min(H - 80, Math.max(H - MARGIN * 2, Number(settings && settings.maxHeight) || 0));
     const [bg, t] = await Promise.all([background(post), K.thread(post, probe, CARD_W, PAD, { commentLikes: true })]);
 
     let plan = t.plan(1, t.count, 0);
@@ -191,7 +191,7 @@
       peak = Math.max(peak, cardH(vis, comp, hidden > 0));
     });
     // The card's top edge is fixed by the tallest it gets; the post then stays where it is.
-    const top = MARGIN + Math.round((avail - Math.min(peak, avail)) / 2);
+    const top = Math.round((H - Math.min(peak, avail)) / 2);
     return { bg, plan, head, foot, at, typeAt, typeLen, comps, hide, top, seconds, swipes, car: t.carousel, stats: new Map(), moreH };
   }
 
