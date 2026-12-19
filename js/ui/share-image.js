@@ -309,7 +309,7 @@
     }
     if (clean.kind === 'follow') {
       const target = FB.api.ctx.profiles.get(clean.media.follow_id);
-      return target ? { kind: 'follow', name: target.display_name } : null;
+      return target ? { kind: 'follow', name: target.display_name, profile: target } : null;
     }
     if (clean.kind === 'friend') {
       const target = FB.api.ctx.profiles.get(clean.media.friend_id);
@@ -465,7 +465,7 @@
     const breaking = (FB.media.clean(post) || {}).kind === 'breaking' ? FB.media.clean(post).media : null;
     const shared = (FB.media.clean(post) || {}).kind === 'share' ? FB.media.clean(post).media : null;
     const breakingImg = breaking && breaking.image ? await load(breaking.image) : null;
-    const friendTarget = (shareAction(post) || {}).kind === 'friend' ? shareAction(post).profile : null;
+    const friendTarget = ['friend', 'follow'].includes((shareAction(post) || {}).kind) ? shareAction(post).profile : null;
     const [avatarImg, single, gallery, friendImg] = await Promise.all([load(ui.photoOf(author)), load(mediaSrc(post)), galleryImage(post, 1000), friendTarget ? load(ui.photoOf(friendTarget)) : null]);
     const mediaImg = gallery ? { naturalWidth: gallery.width, naturalHeight: gallery.height, canvas: gallery } : single;
     const comments = orderedComments(post);
@@ -486,6 +486,9 @@
     const follows = action && action.kind === 'follow' ? action : null;
     const friends = action && action.kind === 'friend' ? action : null;
     const headerAction = action && action.kind === 'activity' ? action : null;
+    // "A and B" / "A follows B" in the header, names bold blue.
+    const headParts = friends ? [[author.display_name, 'bold'], [' and ', 'normal'], [friends.name, 'bold']]
+      : follows ? [[author.display_name, 'bold'], [' follows ', 'normal'], [follows.name, 'bold']] : null;
 
     // s = type scale, limit = how many comments are drawn, capLines = caption line cap (0 = none).
     const plan = (s, limit, capLines) => {
@@ -519,9 +522,9 @@
           } else paintAvatar(c, x, y, 110, author, avatarImg);
           c.textAlign = 'left';
           c.textBaseline = 'alphabetic';
-          if (friends) {
+          if (headParts) {
             const room = INNER - actionX;
-            const parts = [[author.display_name, 'bold'], [' and ', 'normal'], [friends.name, 'bold']];
+            const parts = headParts;
             const widthAt = (fs) => parts.reduce((n, [t, w]) => ((c.font = w + ' ' + fs + 'px ' + FONT), n + c.measureText(t).width), 0);
             let fs = 38;
             const total = widthAt(fs);
@@ -552,9 +555,30 @@
         items.push(inlinePhrasePara(ctx, wroteTo.text, caption ? ' ' + caption : '', captionSize, INNER, capLines, '#3b5998', 'bold', '#333', 'normal'));
       } else if (follows) {
         const captionSize = Math.round(36 * s);
-        const suffix = ' ' + follows.name;
-        items.push(inlinePhrasePara(ctx, 'follows', suffix, captionSize, INNER, capLines, '#333', 'normal', '#3b5998', 'bold'));
         if (caption) items.push(para(ctx, caption, captionSize, 'normal', '#333', INNER, capLines));
+        // The followed profile's card, as in the feed: photo, name, tagline and location.
+        const t = follows.profile;
+        const tl = [t.tagline, t.location].filter(Boolean).map((v) => para(ctx, v, Math.round(26 * s), 'normal', '#808080', INNER - 160, 2));
+        const nameSize = Math.round(36 * s);
+        const ch = Math.max(110, 52 + tl.reduce((n, p) => n + p.h, 0)) + 32;
+        items.push({
+          h: ch,
+          draw(c, x, y) {
+            c.fillStyle = '#f7f7f7';
+            c.fillRect(x, y, INNER, ch);
+            c.strokeStyle = '#d8dfea';
+            c.lineWidth = 2;
+            c.strokeRect(x + 1, y + 1, INNER - 2, ch - 2);
+            paintAvatar(c, x + 16, y + 16, 110, t, friendImg);
+            c.textAlign = 'left';
+            c.textBaseline = 'alphabetic';
+            c.font = 'bold ' + nameSize + 'px ' + FONT;
+            c.fillStyle = '#3b5998';
+            c.fillText(t.display_name, x + 144, y + 16 + nameSize);
+            let ty = y + 16 + Math.round(nameSize * 1.32) + 4;
+            tl.forEach((p) => { p.draw(c, x + 144, ty); ty += p.h; });
+          }
+        });
       } else if (friends) {
         const captionSize = Math.round(36 * s);
         items.push(friendsLinePara(ctx, author.display_name, friends.name, captionSize, INNER));
