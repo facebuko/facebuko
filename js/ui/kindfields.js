@@ -305,16 +305,31 @@
         c.excerpt = h('textarea', { rows: 3, maxlength: 400, placeholder: 'A short excerpt (optional)' }, existing.excerpt || '');
         c.urls = h('textarea', { rows: 3, placeholder: 'https://example.com/1.jpg' }, (existing.images || []).map((i) => i.url).join('\n'));
         c.layout = choice(LAYOUTS, existing.layout || 'hero');
+        // An optional uploaded photo shown above the title box (link or post); a hidden field holds it so drafts can save and restore it.
+        c.picture = h('input', { type: 'hidden', value: existing.picture || '' });
+        const pfile = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif' });
+        const ppreview = h('span', { class: 'photo-preview' });
+        const ppaint = () => ppreview.replaceChildren(c.picture.value ? h('img', { class: 'cover-preview', src: c.picture.value, alt: 'Media preview', width: 120 }) : '');
+        ppaint();
+        c.picture.addEventListener('input', ppaint);
+        pfile.addEventListener('change', () => {
+          if (!pfile.files[0]) return;
+          ui.fitImage(pfile.files[0], 1200).then((url) => { c.picture.value = url; ppaint(); }, (e) => ui.flash(e.message, 'error'));
+        });
+        const pclear = h('button', { type: 'button', class: 'btn btn-small' }, 'Remove media');
+        pclear.addEventListener('click', () => { c.picture.value = ''; pfile.value = ''; ppaint(); });
         rows = [
           labelled('Shared', c.what, 'Reads as "<author> shared a <type> from <source>".'),
           labelled('Original address', c.url, 'Where it came from (https://). Readers can open it from the card.'),
           labelled('Source name', c.source, 'Defaults to the website name.'),
           labelled('Title', c.title, 'Required for a link or post.'),
           labelled('Excerpt', c.excerpt),
+          labelled('Media (optional)', pfile, 'For a link or post: a photo uploaded and shown above the title box, in the feed, Story and Reel.'),
+          h('div', { class: 'field' }, ppreview, ' ', pclear, c.picture),
           labelled('Image links', c.urls, 'Photo: 1 link (required). Gallery: 2 or more, one per line. Link or post: an optional thumbnail.'),
           labelled('Gallery layout', c.layout, 'Only used for shared galleries.')
         ];
-        read = () => ({ what: c.what.value, url: c.url.value, source: c.source.value, title: c.title.value, excerpt: c.excerpt.value, urls: c.urls.value, layout: c.layout.value });
+        read = () => ({ what: c.what.value, url: c.url.value, source: c.source.value, title: c.title.value, excerpt: c.excerpt.value, urls: c.urls.value, layout: c.layout.value, picture: c.picture.value });
         break;
       }
       default:

@@ -317,6 +317,11 @@
     if (m.what === 'photo' || m.what === 'gallery') {
       return h('div', { class: 'share share-media' }, ui.gallery(m.images, { layout: m.layout, label: who }), info);
     }
+    if (m.picture) {
+      return h('div', { class: 'share share-media' },
+        open(h('img', { src: m.picture, alt: m.title ? 'Media shared with \u201c' + m.title + '\u201d' : 'Shared media', loading: 'lazy' }), 'share-picture'),
+        info);
+    }
     const thumb = m.images[0] ? open(h('img', { src: m.images[0].url, alt: '', loading: 'lazy' }), 'share-thumb') : null;
     return h('div', { class: 'share share-link' + (thumb ? '' : ' no-thumb') }, thumb, info);
   };

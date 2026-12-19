@@ -345,6 +345,7 @@
         } else {
           if (!out.title) throw new Error('Enter a title for the shared ' + what + '.');
           out.images = images.slice(0, 1); // optional thumbnail
+          out.picture = imageUrl(raw.picture); // optional uploaded media shown above the title box
         }
         return out;
       }

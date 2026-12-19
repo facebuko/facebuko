@@ -221,7 +221,7 @@
 
   const mediaSrc = (post) => {
     const m = post.media || {};
-    return (m.images && m.images[0] && m.images[0].url) || m.cover || m.image || '';
+    return m.picture || (m.images && m.images[0] && m.images[0].url) || m.cover || m.image || '';
   };
   // Gallery photos in the same arrangement as the post (ui.gallery), as one picture; null unless there are 2 or more.
   async function galleryImage(post, W) {
@@ -463,6 +463,7 @@
     const carSlides = frameOf ? await Promise.all(frameOf.images.map((im) => load(im.url))) : null;
     const car = { pos: 0, n: carSlides ? carSlides.length : 0 }; // pos = which slide is showing (fractional while swiping); the Reels video moves it
     const breaking = (FB.media.clean(post) || {}).kind === 'breaking' ? FB.media.clean(post).media : null;
+    const shared = (FB.media.clean(post) || {}).kind === 'share' ? FB.media.clean(post).media : null;
     const breakingImg = breaking && breaking.image ? await load(breaking.image) : null;
     const friendTarget = (shareAction(post) || {}).kind === 'friend' ? shareAction(post).profile : null;
     const [avatarImg, single, gallery, friendImg] = await Promise.all([load(ui.photoOf(author)), load(mediaSrc(post)), galleryImage(post, 1000), friendTarget ? load(ui.photoOf(friendTarget)) : null]);
@@ -617,6 +618,31 @@
           }
         });
         }
+      }
+      if (shared) {
+        // The title / source / address box of a shared post or link, under the media like in the feed.
+        const bp = 20;
+        const bw = INNER - bp * 2;
+        let host = '';
+        try { host = new URL(shared.url).hostname.replace(/^www\./, ''); } catch (e) { host = ''; }
+        const parts = [
+          shared.title ? para(ctx, shared.title, Math.round(34 * s), 'bold', '#222', bw, 3) : null,
+          para(ctx, shared.source === host || !shared.source ? host : shared.source + ' \u00b7 ' + host, Math.round(26 * s), 'normal', '#808080', bw, 2),
+          shared.excerpt ? para(ctx, shared.excerpt, Math.round(28 * s), 'normal', '#333', bw, 4) : null
+        ].filter(Boolean);
+        const ph = parts.reduce((n, p) => n + p.h, 0) + (parts.length - 1) * 6 + bp * 2;
+        items.push({
+          h: ph,
+          draw(c, x, y) {
+            c.fillStyle = '#f7f7f7';
+            c.fillRect(x, y, INNER, ph);
+            c.strokeStyle = '#d8dfea';
+            c.lineWidth = 2;
+            c.strokeRect(x + 1, y + 1, INNER - 2, ph - 2);
+            let py = y + bp;
+            parts.forEach((p) => { p.draw(c, x + bp, py); py += p.h + 6; });
+          }
+        });
       }
       const likes = (post.likes || []).length;
       items.push(para(ctx, FB.plural(likes, 'like') + ' \u00b7 ' + FB.plural(comments.length, 'comment'), Math.round(28 * s), 'bold', '#808080', INNER));
