@@ -703,6 +703,76 @@
             c.restore();
           }
         });
+      } else if (post.kind === 'music' && post.media && post.media.title) {
+        // The feed's music attachment: art with a play icon on the left, details on the right.
+        const m = post.media;
+        const art = 200;
+        const tw = INNER - art - 52;
+        const lines = [
+          para(ctx, m.title, Math.round(34 * s), 'bold', '#3b5998', tw, 2),
+          m.artist ? para(ctx, 'by ' + m.artist, Math.round(28 * s), 'normal', '#333', tw, 1) : null,
+          m.album ? para(ctx, m.album, Math.round(26 * s), 'normal', '#808080', tw, 1) : null
+        ].filter(Boolean);
+        const link = m.link ? para(ctx, 'Listen to the full song', Math.round(26 * s), 'normal', '#3b5998', tw, 1) : null;
+        const barH = m.audio_url ? 22 : 0;
+        const textH = lines.reduce((n, p) => n + p.h, 0) + (link ? link.h + 8 : 0) + (barH ? barH + 12 : 0);
+        const ch = Math.max(art, textH) + 32;
+        items.push({
+          h: ch,
+          draw(c, x, y) {
+            c.fillStyle = '#f7f7f7';
+            c.fillRect(x, y, INNER, ch);
+            c.strokeStyle = '#d8dfea';
+            c.lineWidth = 2;
+            c.strokeRect(x + 1, y + 1, INNER - 2, ch - 2);
+            const ax = x + 16;
+            const ay = y + 16;
+            c.save();
+            c.beginPath();
+            c.rect(ax, ay, art, art);
+            c.clip();
+            if (single) cropFill(c, single, ax, ay, art, art);
+            else {
+              const g = c.createLinearGradient(ax, ay, ax + art, ay + art);
+              g.addColorStop(0, '#6d84b4');
+              g.addColorStop(1, '#29447e');
+              c.fillStyle = g;
+              c.fillRect(ax, ay, art, art);
+              c.fillStyle = 'rgba(255,255,255,.5)';
+              c.font = '100px ' + FONT;
+              c.textAlign = 'center';
+              c.textBaseline = 'middle';
+              c.fillText('\u266a', ax + art / 2, ay + art / 2);
+            }
+            c.restore();
+            // Play icon: a dark disc with a white ring and triangle.
+            const cx = ax + art / 2;
+            const cy = ay + art / 2;
+            c.fillStyle = 'rgba(0,0,0,.62)';
+            c.strokeStyle = '#fff';
+            c.lineWidth = 4;
+            c.beginPath();
+            c.arc(cx, cy, 40, 0, Math.PI * 2);
+            c.fill();
+            c.stroke();
+            c.fillStyle = '#fff';
+            c.beginPath();
+            c.moveTo(cx - 10, cy - 20);
+            c.lineTo(cx - 10, cy + 20);
+            c.lineTo(cx + 22, cy);
+            c.closePath();
+            c.fill();
+            const tx = x + art + 36;
+            let ty = y + 16;
+            lines.forEach((p) => { p.draw(c, tx, ty); ty += p.h; });
+            if (barH) {
+              const by = y + ch - 16 - (link ? link.h + 8 : 0) - barH + 8;
+              c.fillStyle = '#d8dfea';
+              c.fillRect(tx, by, tw, 12);
+            }
+            if (link) link.draw(c, tx, y + ch - 16 - link.h);
+          }
+        });
       } else if (videoEl && videoEl.videoWidth) {
         // The uploaded clip, scaled to fit and never cropped; the Reels video plays it in place.
         const ratio = videoEl.videoHeight / videoEl.videoWidth;

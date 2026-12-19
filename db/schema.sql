@@ -306,16 +306,20 @@ begin
     get diagnostics n = row_count;
     if n > 0 then update posts set hahas = greatest(hahas - 1, 0) where id = p_post_id; end if;
   else
+    if p_kind = 'view' then
+      -- A view is a page view, not a unique visitor: every load counts.
+      update posts set views = views + 1 where id = p_post_id;
+    else
     insert into post_visitors (post_id, visitor_id, kind, day)
     values (p_post_id, p_visitor, p_kind, case when p_kind = 'haha' then date '2000-01-01' else current_date end)
     on conflict do nothing;
     get diagnostics n = row_count;
     if n > 0 then
       update posts set
-        views  = views  + case when p_kind = 'view'  then 1 else 0 end,
         hahas  = hahas  + case when p_kind = 'haha'  then 1 else 0 end,
         shares = shares + case when p_kind = 'share' then 1 else 0 end
       where id = p_post_id;
+    end if;
     end if;
   end if;
 

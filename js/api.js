@@ -624,7 +624,7 @@
   api.stats = (post) => ({ views: post.views || 0, hahas: post.hahas || 0, shares: post.shares || 0 });
   api.visitorHaha = (postId) => (store.get('fb.haha') || []).includes(postId);
 
-  // kind: 'view' | 'share' (once per visitor per post per day), or 'haha' (toggles). Returns the new counts, or null when nothing changed.
+  // kind: 'view' | 'share' | 'haha'. Views count every page view; shares count once per visitor per post per day; Hahas toggle. Returns the new counts, or null when nothing changed.
   api.track = async function (post, kind) {
     if (!db.trackPost) return null;
     const key = kind + ':' + post.id;
@@ -632,7 +632,7 @@
     let send = kind;
     if (kind === 'haha') {
       send = api.visitorHaha(post.id) ? 'unhaha' : 'haha';
-    } else {
+    } else if (kind !== 'view') {
       const seen = store.get('fb.seen') || {};
       if (seen[key] === today()) return null;
     }
@@ -644,7 +644,7 @@
         const hahas = (store.get('fb.haha') || []).filter((id) => id !== post.id);
         if (send === 'haha') hahas.push(post.id);
         store.set('fb.haha', hahas);
-      } else {
+      } else if (kind !== 'view') {
         const seen = store.get('fb.seen') || {};
         for (const k of Object.keys(seen)) if (seen[k] !== today()) delete seen[k];
         seen[key] = today();
