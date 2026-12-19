@@ -337,8 +337,111 @@
   /* The post and its comments as drawable parts, shared by the Story and the Reels video.
    * plan(s, limit, capLines) -> { items, gap, h, rows, rgap, headCount }: items are { h, draw(ctx, x, y) } in order; the
    * comment box is items[headCount] (present when rows.length), with one { h, draw } per comment in rows. */
+  // The "Breaking News" art card (see ui.breaking and css/media.css) drawn as a square of side w.
+  function breakingCard(ctx, m, authorName, w, img) {
+    const cq = w / 100;
+    const accent = { red: ['#d3112a', '#fff'], blue: ['#1457c7', '#fff'], gold: ['#e0a100', '#111'] }[m.accent] || ['#d3112a', '#fff'];
+    const when = new Date(m.asof);
+    const time = when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    const day = when.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const hs = Math.round((m.headline.length <= 30 ? 9.5 : m.headline.length <= 60 ? 6.6 : 5.2) * cq);
+    const subSize = Math.round(3.9 * cq);
+    const footSize = Math.round(3.2 * cq);
+    const tagSize = Math.round(3.5 * cq);
+    const padX = 6 * cq;
+    const inner = w - padX * 2;
+    ctx.font = '900 ' + hs + 'px ' + FONT;
+    const hLines = wrap(ctx, m.headline.toUpperCase(), inner);
+    const hlh = Math.round(hs * 1.12);
+    ctx.font = 'normal ' + subSize + 'px ' + FONT;
+    const sLines = m.sub ? wrap(ctx, m.sub, inner - 3.4 * cq) : [];
+    const slh = Math.round(subSize * 1.3);
+    const source = m.source || authorName || '';
+    const footH = Math.round(footSize * 1.2 + 6 * cq);
+    return {
+      h: w,
+      draw(c, x, y) {
+        c.save();
+        c.beginPath();
+        c.rect(x, y, w, w);
+        c.clip();
+        const g = c.createLinearGradient(x, y, x + w * 0.35, y + w);
+        g.addColorStop(0, '#0f2a63');
+        g.addColorStop(1, '#050b1c');
+        c.fillStyle = g;
+        c.fillRect(x, y, w, w);
+        if (img) {
+          cropFill(c, img, x, y, w, w);
+          const o = c.createLinearGradient(0, y, 0, y + w);
+          o.addColorStop(0, 'rgba(3, 8, 24, .55)');
+          o.addColorStop(1, 'rgba(3, 8, 24, .78)');
+          c.fillStyle = o;
+          c.fillRect(x, y, w, w);
+        }
+        c.textAlign = 'left';
+        c.textBaseline = 'alphabetic';
+        // tag
+        const tagText = 'BREAKING NEWS';
+        c.font = 'bold ' + tagSize + 'px ' + FONT;
+        const tw = c.measureText(tagText.split('').join('\u200a')).width;
+        const tx = x;
+        const ty = y + 5.5 * cq;
+        const tH = tagSize + 3.2 * cq;
+        const tW = 4.5 * cq + 2 * cq + tagSize * 0.6 + tw + 7 * cq;
+        c.fillStyle = accent[0];
+        c.beginPath();
+        c.moveTo(tx, ty);
+        c.lineTo(tx + tW, ty);
+        c.lineTo(tx + tW * 0.93, ty + tH);
+        c.lineTo(tx, ty + tH);
+        c.closePath();
+        c.fill();
+        c.fillStyle = accent[1];
+        c.beginPath();
+        c.arc(tx + 4.5 * cq + cq, ty + tH / 2, cq, 0, Math.PI * 2);
+        c.fill();
+        c.fillText(tagText.split('').join('\u200a'), tx + 4.5 * cq + 4 * cq, ty + tH / 2 + tagSize * 0.35);
+        // headline and subhead, centred vertically between the tag and the footer
+        const bodyH = hLines.length * hlh + (sLines.length ? 3 * cq + sLines.length * slh : 0);
+        const areaTop = ty + tH;
+        const areaH = w - footH - (areaTop - y);
+        let by = areaTop + Math.max(0, (areaH - bodyH) / 2);
+        c.font = '900 ' + hs + 'px ' + FONT;
+        c.fillStyle = '#fff';
+        c.shadowColor = 'rgba(0, 0, 0, .5)';
+        c.shadowBlur = 6;
+        hLines.forEach((l, i) => c.fillText(l, x + padX, by + i * hlh + hs));
+        c.shadowBlur = 0;
+        by += hLines.length * hlh;
+        if (sLines.length) {
+          by += 3 * cq;
+          c.fillStyle = accent[0];
+          c.fillRect(x + padX, by, cq, sLines.length * slh);
+          c.font = 'normal ' + subSize + 'px ' + FONT;
+          c.fillStyle = '#e6ebf7';
+          sLines.forEach((l, i) => c.fillText(l, x + padX + 3.4 * cq, by + i * slh + subSize));
+        }
+        // footer
+        c.fillStyle = accent[0];
+        c.fillRect(x, y + w - footH, w, footH);
+        c.fillStyle = accent[1];
+        c.font = 'bold ' + footSize + 'px ' + FONT;
+        const when2 = 'AS OF ' + time.toUpperCase() + ' \u00b7 ' + day.toUpperCase();
+        const ww = c.measureText(when2).width;
+        let src = source.toUpperCase();
+        while (src.length > 1 && c.measureText(src).width > inner - ww - 3 * cq) src = src.slice(0, -2) + '\u2026';
+        const fy = y + w - footH / 2 + footSize * 0.35;
+        c.fillText(src, x + padX, fy);
+        c.fillText(when2, x + w - padX - ww, fy);
+        c.restore();
+      }
+    };
+  }
+
   async function thread(post, ctx, cardW, pad, opts) {
     const author = post.author;
+    const breaking = (FB.media.clean(post) || {}).kind === 'breaking' ? FB.media.clean(post).media : null;
+    const breakingImg = breaking && breaking.image ? await load(breaking.image) : null;
     const friendTarget = (shareAction(post) || {}).kind === 'friend' ? shareAction(post).profile : null;
     const [avatarImg, single, gallery, friendImg] = await Promise.all([load(ui.photoOf(author)), load(mediaSrc(post)), galleryImage(post, 1000), friendTarget ? load(ui.photoOf(friendTarget)) : null]);
     const mediaImg = gallery ? { naturalWidth: gallery.width, naturalHeight: gallery.height, canvas: gallery } : single;
@@ -434,7 +537,10 @@
         items.push(friendsLinePara(ctx, author.display_name, friends.name, captionSize, INNER));
         if (caption) items.push(para(ctx, caption, captionSize, 'normal', '#333', INNER, capLines));
       } else if (caption) items.push(para(ctx, caption, Math.round(36 * s), 'normal', '#333', INNER, capLines));
-      if (mediaImg) {
+      if (breaking) {
+        const card = breakingCard(ctx, breaking, author.display_name, Math.min(INNER, Math.round(760 * s)), breakingImg);
+        items.push({ h: card.h, draw: (c, x, y) => card.draw(c, x + (INNER - card.h) / 2, y) });
+      } else if (mediaImg) {
         const ratio = mediaImg.naturalHeight / mediaImg.naturalWidth;
         if (mediaImg.canvas) {
           // The whole gallery, scaled down (never cropped) when it is too tall for the space.
@@ -489,6 +595,7 @@
           h: rh,
           mine: !!(post.author.id && cm.author.id === post.author.id),
           who: cm.author.id || cm.author.handle,
+          person: cm.author,
           text: FB.markup.plain(cm.body || '', 300),
           pic: !!pic,
           draw(c, x, y) {
@@ -535,7 +642,8 @@
       // Used by the Reels video: the counts line for n comments, the "+N more" line, and the author's comment box while typing.
       const stats = (n, l) => para(ctx, FB.plural(l === undefined ? likes : l, 'like') + ' \u00b7 ' + FB.plural(n, 'comment'), Math.round(28 * s), 'bold', '#808080', INNER);
       const more = (n) => para(ctx, '+' + FB.plural(n, 'more comment'), Math.round(28 * s), 'bold', '#808080', INNER);
-      const composer = (text) => {
+      const composer = (text, person) => {
+        const typist = person || author;
         const size = Math.round(28 * s);
         const face = Math.round(64 * s);
         const tx = face + 16;
@@ -548,7 +656,7 @@
         return {
           h: boxH + 12 + bt,
           draw(c, x, y, typed, caret, pressed) {
-            paintAvatar(c, x, y, face, author, avatarImg);
+            paintAvatar(c, x, y, face, typist, typist === author ? avatarImg : faces.get(typist.id || typist.handle));
             c.fillStyle = '#fff';
             c.fillRect(x + tx, y, bw, boxH);
             c.strokeStyle = '#bdc7d8';

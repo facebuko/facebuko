@@ -136,7 +136,7 @@
       if (typed) {
         typeAt[i] = cur;
         typeLen[i] = Math.min(TYPE_MAX, Math.max(TYPE_MIN, r.text.length / TYPE_CPS)) + FADE;
-        comps[i] = plan.composer(r.text);
+        comps[i] = plan.composer(r.text, r.person);
         at[i] = cur + typeLen[i] + PRESS;
       } else at[i] = cur;
       cur = at[i] + hold(r.text, r.pic, HOLD_NEXT);
