@@ -156,7 +156,7 @@
       } else at[i] = cur;
       cur = at[i] + hold(r.text, r.pic, HOLD_NEXT);
     });
-    const seconds = cur + HOLD_END;
+    const seconds = cur + HOLD_END + Math.max(0, Math.min(2, Number(settings && settings.endDelay) || 0));
 
     const cardH = (vis, comp, hidden) => {
       const parts = [];

@@ -301,6 +301,10 @@
     const clean = FB.media.clean(post);
     if (!clean) return null;
     if (clean.kind === 'activity') return { kind: 'activity', text: 'is ' + clean.media.action + ' ' + clean.media.object, action: clean.media.action, object: clean.media.object };
+    if (clean.kind === 'feeling') {
+      const f = FB.media.feelingInfo(clean.media.feeling);
+      return f ? { kind: 'feeling', text: 'is ' + f.emoji + ' feeling ' + f.label, emoji: f.emoji, label: f.label } : null;
+    }
     if (clean.kind === 'checkin') return { kind: 'checkin', text: 'checked in at ' + clean.media.place, place: clean.media.place, address: clean.media.address };
     if (clean.kind === 'wrote') {
       const ctx = FB.api.ctx;
@@ -495,6 +499,7 @@
     // "A and B" / "A follows B" / "A joined the G group" in the header, names bold blue.
     const headParts = friends ? [[author.display_name, 'bold'], [' and ', 'normal'], [friends.name, 'bold']]
       : action && action.kind === 'activity' ? [[author.display_name, 'bold'], [' is ' + action.action + ' ', 'normal'], [action.object, 'strong']]
+      : action && action.kind === 'feeling' ? [[author.display_name, 'bold'], [' is ' + action.emoji + ' feeling ' + action.label, 'normal']]
       : checkin ? [[author.display_name, 'bold'], [' checked in at ', 'normal'], [checkin.place, 'strong']]
       : follows && follows.kind === 'join' ? [[author.display_name, 'bold'], [' joined the ', 'normal'], [follows.name, 'bold'], [' group', 'normal']]
       : follows ? [[author.display_name, 'bold'], [' follows ', 'normal'], [follows.name, 'bold']] : null;
