@@ -5,7 +5,8 @@
  * below it, one by one, with their likes; the counts line follows the comments shown so far. Type is never shrunk:
  * when the comments no longer fit, the oldest are hidden behind a "+N more comments" line and later ones take their
  * place. A comment by the post's author is first typed into a comment box and sent with its button.
- * Timing: the post holds 1 s, the first comment 1 s, every later comment 0.5 s, then the video rests on the end. */
+ * Timing: each item stays for its reading time (about 4 words a second, plus a beat for a picture, at least 1 s for
+ * the post and 0.8 s for a comment, at most 8 s), then the video rests 2.5 s on the end. */
 (function () {
   'use strict';
   const FB = window.FB;
@@ -18,10 +19,12 @@
   const PAD = 36;
   const MARGIN = 250; // the top and bottom of a Reel are covered by the app's own controls
   const FADE = 0.3;
-  const HOLD_POST = 1;
-  const HOLD_FIRST = 1;
-  const HOLD_NEXT = 0.5;
+  const HOLD_POST = 1; // shortest time the post or a comment stays before the next one, however little there is to read
+  const HOLD_NEXT = 0.8;
   const HOLD_END = 2.5;
+  const HOLD_MAX = 8;
+  const READ_WPS = 4; // reading speed in words per second (about 240 a minute) plus a beat to take in the picture
+  const MEDIA_READ = 1.2;
   const TYPE_CPS = 16; // typing speed, characters per second
   const TYPE_MIN = 1.2;
   const TYPE_MAX = 5;
@@ -111,12 +114,21 @@
     const foot = plan.items.slice(headCount + (rows.length ? 1 : 0));
     const moreH = plan.more(1).h;
 
-    // Timeline: an author's comment is typed first, then sent; the next comment follows the one before it.
+    // Timeline: how long each item stays depends on how long it takes to read. An author's comment is typed first, then sent.
+    const words = (text) => {
+      const t = String(text || '').trim();
+      if (!t) return 0;
+      return Math.max(t.split(/\s+/).length, t.length / 7); // unspaced scripts count by length
+    };
+    const hold = (text, pic, min) => Math.min(HOLD_MAX, Math.max(min, words(text) / READ_WPS + (pic ? MEDIA_READ : 0)));
+    const m = post.media || {};
+    const postText = [post.title, FB.markup.plain(post.body || '', 2000), m.headline, m.text, m.subhead].filter(Boolean).join(' ');
+    const postPic = !!(K.mediaSrc(post) || (m.images && m.images.length));
     const at = [];
     const typeAt = [];
     const typeLen = [];
     const comps = [];
-    let cur = HOLD_POST;
+    let cur = hold(postText, postPic, HOLD_POST);
     rows.forEach((r, i) => {
       const typed = r.mine && r.text;
       if (typed) {
@@ -125,9 +137,9 @@
         comps[i] = plan.composer(r.text);
         at[i] = cur + typeLen[i] + PRESS;
       } else at[i] = cur;
-      cur = at[i] + (i === 0 ? HOLD_FIRST : HOLD_NEXT);
+      cur = at[i] + hold(r.text, r.pic, HOLD_NEXT);
     });
-    const seconds = (at.length ? at[at.length - 1] : HOLD_POST) + HOLD_END;
+    const seconds = (rows.length ? cur : hold(postText, postPic, HOLD_POST)) + HOLD_END;
 
     const cardH = (vis, comp, hidden) => {
       const parts = [];
@@ -179,8 +191,12 @@
 
     const alpha = ease(t / FADE);
     const shown = rows.filter((r, i) => t >= at[i]).length;
-    if (!s.stats.has(shown)) s.stats.set(shown, plan.stats(shown));
-    const headItems = head.map((it, i) => (i === headCount - 1 ? s.stats.get(shown) : it));
+    // Likes climb with each comment and reach the post's total on the last one.
+    const likesTotal = plan.likes;
+    const likesNow = rows.length ? Math.round((likesTotal * (shown + 1)) / (rows.length + 1)) : likesTotal;
+    const key = likesNow + ':' + shown;
+    if (!s.stats.has(key)) s.stats.set(key, plan.stats(shown, likesNow));
+    const headItems = head.map((it, i) => (i === headCount - 1 ? s.stats.get(key) : it));
 
     // What goes in the comment box, in order, each with how visible it is (0..1).
     const list = [];

@@ -190,6 +190,35 @@
     };
   }
 
+  // "A and B are now friends." with both names bold blue; shrinks only when the line is wider than maxW.
+  function friendsLinePara(ctx, a, b, size, maxW) {
+    const parts = [[a, true], [' and ', false], [b, true], [' are now friends.', false]];
+    const measure = (fs) => parts.map(([t, bold]) => {
+      ctx.font = (bold ? 'bold ' : 'normal ') + fs + 'px ' + FONT;
+      return ctx.measureText(t).width;
+    });
+    let fs = size;
+    let w = measure(fs);
+    const total = w.reduce((n, v) => n + v, 0);
+    if (total > maxW) {
+      fs = Math.max(8, Math.floor((fs * maxW) / total));
+      w = measure(fs);
+    }
+    return {
+      h: Math.round(fs * 1.32),
+      draw(c, x, y) {
+        c.textAlign = 'left';
+        let left = x;
+        parts.forEach(([t, bold], i) => {
+          c.font = (bold ? 'bold ' : 'normal ') + fs + 'px ' + FONT;
+          c.fillStyle = bold ? '#3b5998' : '#333';
+          c.fillText(t, left, y + fs);
+          left += w[i];
+        });
+      }
+    };
+  }
+
   const mediaSrc = (post) => {
     const m = post.media || {};
     return (m.images && m.images[0] && m.images[0].url) || m.cover || m.image || '';
@@ -273,7 +302,7 @@
     }
     if (clean.kind === 'friend') {
       const target = FB.api.ctx.profiles.get(clean.media.friend_id);
-      return target ? { kind: 'friend', name: target.display_name } : null;
+      return target ? { kind: 'friend', name: target.display_name, profile: target } : null;
     }
     return null;
   };
@@ -310,7 +339,8 @@
    * comment box is items[headCount] (present when rows.length), with one { h, draw } per comment in rows. */
   async function thread(post, ctx, cardW, pad, opts) {
     const author = post.author;
-    const [avatarImg, single, gallery] = await Promise.all([load(ui.photoOf(author)), load(mediaSrc(post)), galleryImage(post, 1000)]);
+    const friendTarget = (shareAction(post) || {}).kind === 'friend' ? shareAction(post).profile : null;
+    const [avatarImg, single, gallery, friendImg] = await Promise.all([load(ui.photoOf(author)), load(mediaSrc(post)), galleryImage(post, 1000), friendTarget ? load(ui.photoOf(friendTarget)) : null]);
     const mediaImg = gallery ? { naturalWidth: gallery.width, naturalHeight: gallery.height, canvas: gallery } : single;
     const comments = orderedComments(post);
     const people = new Map();
@@ -346,12 +376,42 @@
           c.strokeStyle = '#d8dfea';
           c.lineWidth = 2;
           c.strokeRect(x - 3, y - 3, 116, 116);
-          paintAvatar(c, x, y, 110, author, avatarImg);
+          if (friends) {
+            // Half-half profile box: the middle of each photo fills its half.
+            c.save();
+            c.beginPath();
+            c.rect(x, y, 55, 110);
+            c.clip();
+            paintAvatar(c, x - 27.5, y, 110, author, avatarImg);
+            c.restore();
+            c.save();
+            c.beginPath();
+            c.rect(x + 55, y, 55, 110);
+            c.clip();
+            paintAvatar(c, x + 27.5, y, 110, friends.profile, friendImg);
+            c.restore();
+          } else paintAvatar(c, x, y, 110, author, avatarImg);
           c.textAlign = 'left';
           c.textBaseline = 'alphabetic';
-          c.font = 'bold 38px ' + FONT;
-          c.fillStyle = '#3b5998';
-          c.fillText(author.display_name, x + 136, y + 48);
+          if (friends) {
+            const room = INNER - actionX;
+            const parts = [[author.display_name, 'bold'], [' and ', 'normal'], [friends.name, 'bold']];
+            const widthAt = (fs) => parts.reduce((n, [t, w]) => ((c.font = w + ' ' + fs + 'px ' + FONT), n + c.measureText(t).width), 0);
+            let fs = 38;
+            const total = widthAt(fs);
+            if (total > room) fs = Math.max(14, Math.floor((fs * room) / total));
+            let left = x + actionX;
+            parts.forEach(([t, w]) => {
+              c.font = w + ' ' + fs + 'px ' + FONT;
+              c.fillStyle = w === 'bold' ? '#3b5998' : '#333';
+              c.fillText(t, left, y + 48);
+              left += c.measureText(t).width;
+            });
+          } else {
+            c.font = 'bold 38px ' + FONT;
+            c.fillStyle = '#3b5998';
+            c.fillText(author.display_name, x + 136, y + 48);
+          }
           c.font = '26px ' + FONT;
           c.fillStyle = '#808080';
           c.fillText(FB.fullDate(post.created_at), x + 136, y + 88);
@@ -371,7 +431,7 @@
         if (caption) items.push(para(ctx, caption, captionSize, 'normal', '#333', INNER, capLines));
       } else if (friends) {
         const captionSize = Math.round(36 * s);
-        items.push(friendPhrasePara(ctx, friends.name, captionSize, INNER));
+        items.push(friendsLinePara(ctx, author.display_name, friends.name, captionSize, INNER));
         if (caption) items.push(para(ctx, caption, captionSize, 'normal', '#333', INNER, capLines));
       } else if (caption) items.push(para(ctx, caption, Math.round(36 * s), 'normal', '#333', INNER, capLines));
       if (mediaImg) {
@@ -429,6 +489,7 @@
           h: rh,
           mine: !!(post.author.id && cm.author.id === post.author.id),
           text: FB.markup.plain(cm.body || '', 300),
+          pic: !!pic,
           draw(c, x, y) {
             paintAvatar(c, x + indent, y, face, cm.author, faces.get(cm.author.id || cm.author.handle));
             name.draw(c, x + tx, y);
@@ -471,7 +532,7 @@
       });
       const gap = Math.round(20 * s);
       // Used by the Reels video: the counts line for n comments, the "+N more" line, and the author's comment box while typing.
-      const stats = (n) => para(ctx, FB.plural(likes, 'like') + ' \u00b7 ' + FB.plural(n, 'comment'), Math.round(28 * s), 'bold', '#808080', INNER);
+      const stats = (n, l) => para(ctx, FB.plural(l === undefined ? likes : l, 'like') + ' \u00b7 ' + FB.plural(n, 'comment'), Math.round(28 * s), 'bold', '#808080', INNER);
       const more = (n) => para(ctx, '+' + FB.plural(n, 'more comment'), Math.round(28 * s), 'bold', '#808080', INNER);
       const composer = (text) => {
         const size = Math.round(28 * s);
@@ -531,7 +592,7 @@
           }
         };
       };
-      return { items, gap, h: PAD * 2 + items.reduce((n, i) => n + i.h, 0) + gap * (items.length - 1), rows, rgap, headCount, stats, more, composer };
+      return { items, gap, h: PAD * 2 + items.reduce((n, i) => n + i.h, 0) + gap * (items.length - 1), rows, rgap, headCount, stats, more, composer, likes };
     };
     return { plan, count: comments.length };
   }
