@@ -7,7 +7,8 @@
  *         data/backups/        a copy of the previous database, at most one every 10 minutes (last 100 kept)
  * Shareable post links are /p/<post id>: that page carries the Open Graph tags (title, text, cover image) that
  * Facebook, Messenger, Threads, X and others read, then sends visitors on to the post.
- * For a public site run it behind your domain: HOST=0.0.0.0 PUBLIC_URL=https://your.domain node server.js
+ * For a public site use Supabase (see DEPLOY.md). The file API here has no login and answers only on localhost; serving it under
+ * another host name needs FACEBUKO_ALLOW_PUBLIC_API=1, which is unsafe on the open internet. PUBLIC_URL still sets the link-preview base.
  * No dependencies. By default it listens on this computer only (127.0.0.1). */
 'use strict';
 const http = require('node:http');
@@ -20,6 +21,11 @@ const BACKUPS = path.join(DATA, 'backups');
 const OG = path.join(DATA, 'og');
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.HOST || '127.0.0.1';
+// The file API (/api/db, /api/auth, /api/og) has no login: it is for this computer only. It is refused for any other
+// Host name (which also stops DNS rebinding and a reverse proxy publishing it) unless FACEBUKO_ALLOW_PUBLIC_API=1.
+const ALLOW_PUBLIC_API = process.env.FACEBUKO_ALLOW_PUBLIC_API === '1';
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const isLocalRequest = (req) => LOCAL_HOSTS.has(String(req.headers.host || '').replace(/:\d+$/, '').toLowerCase());
 const MAX_BODY = 64 * 1024 * 1024; // uploaded photos are stored in the data as data URLs
 const MAX_IMAGE = 3 * 1024 * 1024;
 const BACKUP_EVERY_MS = 10 * 60 * 1000;
@@ -232,6 +238,7 @@ function groupPage(req, res, slug) {
 }
 
 async function api(req, res, name) {
+  if (!ALLOW_PUBLIC_API && !isLocalRequest(req)) return send(res, 403, 'The local file API is only available on localhost. Use Supabase for a public site.');
   if (name.startsWith('og/')) return ogApi(req, res, name.slice(3));
   const file = FILES[name];
   if (!file) return send(res, 404, 'Not found');
@@ -296,4 +303,5 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log('Facebuko is running at http://localhost:' + PORT);
   console.log('Data is saved in ' + DATA + ' (keep this folder; it is your database).');
+  if (ALLOW_PUBLIC_API) console.warn('WARNING: FACEBUKO_ALLOW_PUBLIC_API=1 exposes /api/db and /api/auth without a login. Anyone who can reach this server can read or replace your data.');
 });
