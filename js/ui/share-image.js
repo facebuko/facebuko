@@ -427,6 +427,8 @@
         const rh = Math.max(face, name.h + body.h + picGap + ph + meta.h + 4);
         return {
           h: rh,
+          mine: !!(post.author.id && cm.author.id === post.author.id),
+          text: FB.markup.plain(cm.body || '', 300),
           draw(c, x, y) {
             paintAvatar(c, x + indent, y, face, cm.author, faces.get(cm.author.id || cm.author.handle));
             name.draw(c, x + tx, y);
@@ -468,7 +470,68 @@
         }
       });
       const gap = Math.round(20 * s);
-      return { items, gap, h: PAD * 2 + items.reduce((n, i) => n + i.h, 0) + gap * (items.length - 1), rows, rgap, headCount };
+      // Used by the Reels video: the counts line for n comments, the "+N more" line, and the author's comment box while typing.
+      const stats = (n) => para(ctx, FB.plural(likes, 'like') + ' \u00b7 ' + FB.plural(n, 'comment'), Math.round(28 * s), 'bold', '#808080', INNER);
+      const more = (n) => para(ctx, '+' + FB.plural(n, 'more comment'), Math.round(28 * s), 'bold', '#808080', INNER);
+      const composer = (text) => {
+        const size = Math.round(28 * s);
+        const face = Math.round(64 * s);
+        const tx = face + 16;
+        const bw = INNER - 24 - tx;
+        ctx.font = 'normal ' + size + 'px ' + FONT;
+        const lines = wrap(ctx, text, bw - 24);
+        const lh = Math.round(size * 1.32);
+        const boxH = Math.max(face, lines.length * lh + 24);
+        const bt = Math.round(40 * s);
+        return {
+          h: boxH + 12 + bt,
+          draw(c, x, y, typed, caret, pressed) {
+            paintAvatar(c, x, y, face, author, avatarImg);
+            c.fillStyle = '#fff';
+            c.fillRect(x + tx, y, bw, boxH);
+            c.strokeStyle = '#bdc7d8';
+            c.lineWidth = 2;
+            c.strokeRect(x + tx, y, bw, boxH);
+            c.textAlign = 'left';
+            c.textBaseline = 'alphabetic';
+            c.font = 'normal ' + size + 'px ' + FONT;
+            let left = typed;
+            let endX = x + tx + 12;
+            let endY = y + 12;
+            if (!typed) {
+              c.fillStyle = '#999';
+              c.fillText('Write a comment...', x + tx + 12, y + 12 + size);
+            } else {
+              c.fillStyle = '#333';
+              for (let i = 0; i < lines.length && left > 0; i++) {
+                const part = lines[i].slice(0, left);
+                c.fillText(part, x + tx + 12, y + 12 + i * lh + size);
+                endX = x + tx + 12 + c.measureText(part).width;
+                endY = y + 12 + i * lh;
+                left -= lines[i].length + 1;
+              }
+            }
+            if (caret) {
+              c.fillStyle = '#333';
+              c.fillRect(Math.round(endX) + 1, endY + 2, 2, size);
+            }
+            const bwid = Math.round(130 * s);
+            const bx = x + tx + bw - bwid;
+            const by = y + boxH + 12 + (pressed ? 2 : 0);
+            const g = c.createLinearGradient(0, by, 0, by + bt);
+            g.addColorStop(0, pressed ? '#3b5998' : '#6d84b4');
+            g.addColorStop(1, pressed ? '#2a4378' : '#3b5998');
+            c.fillStyle = g;
+            c.fillRect(bx, by, bwid, bt);
+            c.fillStyle = '#fff';
+            c.font = 'bold ' + Math.round(24 * s) + 'px ' + FONT;
+            c.textAlign = 'center';
+            c.textBaseline = 'middle';
+            c.fillText('Comment', bx + bwid / 2, by + bt / 2);
+          }
+        };
+      };
+      return { items, gap, h: PAD * 2 + items.reduce((n, i) => n + i.h, 0) + gap * (items.length - 1), rows, rgap, headCount, stats, more, composer };
     };
     return { plan, count: comments.length };
   }

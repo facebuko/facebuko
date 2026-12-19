@@ -1,8 +1,10 @@
 /* Reels video of a post, drawn on a canvas and recorded in the browser (nothing is uploaded anywhere):
  *   ui.reels.render(post, { onProgress(0..1), signal }) -> Promise<{ blob, ext, mime, seconds, width, height }>
- * Vertical 1080x1920 (9:16). The background is the blurred, scaled link-cover photo of the post (first photo of an album), else the
- * author's photo, else the author's cover. The card is laid out for the whole conversation and placed (centred) by
- * that final height; it first shows the post alone and each comment is then appended below it, with its likes.
+ * Vertical 1080x1920 (9:16). The background is the blurred, scaled link-cover photo of the post (first photo of an
+ * album), else the author's photo, else the author's cover. The post stays on top and its comments are appended
+ * below it, one by one, with their likes; the counts line follows the comments shown so far. Type is never shrunk:
+ * when the comments no longer fit, the oldest are hidden behind a "+N more comments" line and later ones take their
+ * place. A comment by the post's author is first typed into a comment box and sent with its button.
  * Timing: the post holds 1 s, the first comment 1 s, every later comment 0.5 s, then the video rests on the end. */
 (function () {
   'use strict';
@@ -10,16 +12,20 @@
   const ui = (FB.ui = FB.ui || {});
 
   const W = 1080;
-    const H = 1920;
+  const H = 1920;
   const FPS = 30;
-    const CARD_W = 960;
-    const PAD = 36;
-    const MARGIN = 250; // the top and bottom of a Reel are covered by the app's own controls
+  const CARD_W = 960;
+  const PAD = 36;
+  const MARGIN = 250; // the top and bottom of a Reel are covered by the app's own controls
   const FADE = 0.3;
   const HOLD_POST = 1;
   const HOLD_FIRST = 1;
   const HOLD_NEXT = 0.5;
   const HOLD_END = 2.5;
+  const TYPE_CPS = 16; // typing speed, characters per second
+  const TYPE_MIN = 1.2;
+  const TYPE_MAX = 5;
+  const PRESS = 0.3; // the Comment button is pressed this long before the comment appears
   const BITRATE = 12000000; // near-lossless for flat, mostly still frames, yet small once encoded
   const FORMATS = [
     ['video/mp4;codecs=avc1.640028', 'mp4'],
@@ -31,6 +37,7 @@
 
   const clamp = (n) => Math.max(0, Math.min(1, n));
   const ease = (n) => 1 - Math.pow(1 - clamp(n), 3);
+  const sum = (a) => a.reduce((n, x) => n + x, 0);
   const abortError = () => { const e = new Error('Cancelled.'); e.name = 'AbortError'; return e; };
 
   function supportedFormat() {
@@ -85,59 +92,132 @@
     return canvas;
   }
 
+  // Everything that does not change between frames: the layout, when each comment is typed and appears, and when it is hidden.
   async function prepare(post) {
     const K = ui.shareImages.kit;
     const probe = document.createElement('canvas').getContext('2d');
+    const avail = H - MARGIN * 2;
     const [bg, t] = await Promise.all([background(post), K.thread(post, probe, CARD_W, PAD, { commentLikes: true })]);
-    const plan = K.fit(t, H - MARGIN * 2, [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4]);
-    const at = []; // when each comment starts to appear
-    let time = HOLD_POST;
-    plan.rows.forEach((r, i) => {
-      at.push(time);
-      time += i === 0 ? HOLD_FIRST : HOLD_NEXT;
+
+    let plan = t.plan(1, t.count, 0);
+    // A caption that would leave no room for comments is cut short (the only text that is ever shortened).
+    for (const cap of [16, 10, 6]) {
+      const fixed = plan.h - sum(plan.rows.map((r) => r.h)) - plan.rgap * Math.max(0, plan.rows.length - 1) - (plan.rows.length ? 24 + plan.gap : 0);
+      if (fixed <= avail - 400) break;
+      plan = t.plan(1, t.count, cap);
+    }
+    const { rows, rgap, gap, headCount } = plan;
+    const head = plan.items.slice(0, headCount);
+    const foot = plan.items.slice(headCount + (rows.length ? 1 : 0));
+    const moreH = plan.more(1).h;
+
+    // Timeline: an author's comment is typed first, then sent; the next comment follows the one before it.
+    const at = [];
+    const typeAt = [];
+    const typeLen = [];
+    const comps = [];
+    let cur = HOLD_POST;
+    rows.forEach((r, i) => {
+      const typed = r.mine && r.text;
+      if (typed) {
+        typeAt[i] = cur;
+        typeLen[i] = Math.min(TYPE_MAX, Math.max(TYPE_MIN, r.text.length / TYPE_CPS)) + FADE;
+        comps[i] = plan.composer(r.text);
+        at[i] = cur + typeLen[i] + PRESS;
+      } else at[i] = cur;
+      cur = at[i] + (i === 0 ? HOLD_FIRST : HOLD_NEXT);
     });
-    const seconds = Math.max(HOLD_POST, at.length ? at[at.length - 1] : 0) + HOLD_END;
-    return { bg, plan, at, seconds };
+    const seconds = (at.length ? at[at.length - 1] : HOLD_POST) + HOLD_END;
+
+    const cardH = (vis, comp, hidden) => {
+      const parts = [];
+      if (hidden) parts.push(moreH);
+      vis.forEach((i) => parts.push(rows[i].h));
+      if (comp !== null) parts.push(comps[comp].h);
+      const box = parts.length ? 24 + sum(parts) + rgap * (parts.length - 1) : 0;
+      const segs = [...head.map((it) => it.h), ...(box ? [box] : []), ...foot.map((it) => it.h)];
+      return PAD * 2 + sum(segs) + gap * (segs.length - 1);
+    };
+
+    // Walk through the events in order; whenever the card would outgrow the safe area, hide the oldest comment.
+    const events = [];
+    rows.forEach((r, i) => {
+      if (comps[i]) events.push({ time: typeAt[i], i, type: true });
+      events.push({ time: at[i], i, type: false });
+    });
+    events.sort((a, b) => a.time - b.time);
+    const hide = rows.map(() => Infinity);
+    let vis = [];
+    let comp = null;
+    let hidden = 0;
+    let peak = cardH([], null, false);
+    events.forEach((e) => {
+      if (e.type) comp = e.i;
+      else {
+        if (comp === e.i) comp = null;
+        vis.push(e.i);
+      }
+      while (vis.length && cardH(vis, comp, hidden > 0) > avail) {
+        hide[vis.shift()] = e.time;
+        hidden++;
+      }
+      peak = Math.max(peak, cardH(vis, comp, hidden > 0));
+    });
+    // The card's top edge is fixed by the tallest it gets; the post then stays where it is.
+    const top = MARGIN + Math.round((avail - Math.min(peak, avail)) / 2);
+    return { bg, plan, head, foot, at, typeAt, typeLen, comps, hide, top, seconds, stats: new Map(), moreH };
   }
 
-  // One frame at time t (seconds): the card grows downward as comments are appended; its top stays where the full thread puts it.
+  // One frame at time t (seconds).
   function frame(ctx, s, t) {
-    const { plan, at } = s;
+    const { plan, head, foot, at, hide, comps } = s;
     const { rows, rgap, gap, headCount } = plan;
     const inner = CARD_W - PAD * 2;
     const x0 = (W - CARD_W) / 2;
-    const top = Math.round((H - plan.h) / 2);
     ctx.globalAlpha = 1;
     ctx.drawImage(s.bg, 0, 0);
 
     const alpha = ease(t / FADE);
-    const rv = at.map((a) => ease((t - a) / FADE));
-    const head = plan.items.slice(0, headCount);
-    const tail = plan.items.slice(headCount + (rows.length ? 1 : 0));
-    const pos = [];
-    let ry = 12;
-    rows.forEach((r, i) => {
-      if (i > 0) ry += rgap * rv[i];
-      pos.push(ry);
-      ry += r.h * rv[i];
-    });
-    const boxH = rv.length && rv[0] > 0 ? ry + 12 : 0;
+    const shown = rows.filter((r, i) => t >= at[i]).length;
+    if (!s.stats.has(shown)) s.stats.set(shown, plan.stats(shown));
+    const headItems = head.map((it, i) => (i === headCount - 1 ? s.stats.get(shown) : it));
 
-    const segs = head.map((it) => ({ h: it.h, gap, it }));
-    if (boxH) segs.push({ h: boxH, gap: gap * rv[0], box: true });
-    tail.forEach((it) => segs.push({ h: it.h, gap, it }));
-    const total = PAD * 2 + segs.reduce((n, g, i) => n + g.h + (i ? g.gap : 0), 0);
+    // What goes in the comment box, in order, each with how visible it is (0..1).
+    const list = [];
+    const hiddenN = hide.filter((h) => t >= h).length;
+    if (hiddenN) list.push({ more: hiddenN, h: s.moreH, v: ease((t - Math.min(...hide)) / FADE) });
+    rows.forEach((r, i) => {
+      const v = ease((t - at[i]) / FADE) * (1 - ease((t - hide[i]) / FADE));
+      if (v > 0) list.push({ row: r, h: r.h, v });
+    });
+    comps.forEach((c, i) => {
+      const v = ease((t - s.typeAt[i]) / FADE) * (1 - ease((t - at[i]) / FADE));
+      if (v > 0) list.push({ comp: c, i, h: c.h, v });
+    });
+    let ry = 12;
+    list.forEach((e, k) => {
+      if (k > 0) ry += rgap * e.v;
+      e.y = ry;
+      ry += e.h * e.v;
+    });
+    const boxH = list.length ? ry + 12 : 0;
+    const boxV = list.length ? Math.max(...list.map((e) => e.v)) : 0;
+
+    const segs = headItems.map((it) => ({ h: it.h, gap, it }));
+    if (boxH) segs.push({ h: boxH, gap: gap * boxV, box: true });
+    foot.forEach((it) => segs.push({ h: it.h, gap, it }));
+    const total = PAD * 2 + sum(segs.map((g, i) => g.h + (i ? g.gap : 0)));
 
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.shadowColor = 'rgba(0, 0, 0, .35)';
     ctx.shadowBlur = 40;
     ctx.fillStyle = '#fff';
-    ui.shareImages.kit.roundRect(ctx, x0, top, CARD_W, total, 28);
+    ui.shareImages.kit.roundRect(ctx, x0, s.top, CARD_W, total, 28);
     ctx.fill();
     ctx.restore();
 
-    let y = top + PAD;
+    let y = s.top + PAD;
     const x = x0 + PAD;
     segs.forEach((g, i) => {
       if (i) y += g.gap;
@@ -151,10 +231,15 @@
         ctx.fillRect(x, y, inner, g.h);
         ctx.fillStyle = '#d8dfea';
         ctx.fillRect(x, y, inner, 2);
-        rows.forEach((r, k) => {
-          if (rv[k] <= 0) return;
-          ctx.globalAlpha = alpha * rv[k];
-          r.draw(ctx, x + 12, y + pos[k] + (1 - rv[k]) * 16);
+        list.forEach((e) => {
+          ctx.globalAlpha = alpha * e.v;
+          const ey = y + e.y + (1 - e.v) * 16;
+          if (e.row) e.row.draw(ctx, x + 12, ey);
+          else if (e.comp) {
+            const len = rows[e.i].text.length;
+            const typing = clamp((t - s.typeAt[e.i] - FADE) / (s.typeLen[e.i] - FADE));
+            e.comp.draw(ctx, x + 12, ey, Math.floor(typing * len), Math.floor(t * 2.5) % 2 === 0, t >= at[e.i] - PRESS);
+          } else plan.more(e.more).draw(ctx, x + 12, ey);
         });
       } else g.it.draw(ctx, x, y);
       ctx.restore();

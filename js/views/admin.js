@@ -823,7 +823,7 @@
       const make = h('button', { type: 'button', class: 'btn btn-small btn-primary' }, 'Export video');
       make.addEventListener('click', () => reelDialog(p));
       return h('tr', null,
-        h('td', null, h('time', { datetime: p.created_at }, FB.fullDate(p.created_at))),
+        h('td', null, h('time', { datetime: p.created_at, title: FB.fullDate(p.created_at) }, new Date(p.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }))),
         h('td', null, ui.profileLink(p.author)),
         h('td', null,
           p.kind && p.kind !== 'status' ? h('span', { class: 'kind kind-media' }, (FB.media.KINDS.find((k) => k[0] === p.kind) || [])[1] || p.kind) : null,
