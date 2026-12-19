@@ -41,12 +41,6 @@
     ['video/webm;codecs=vp8', 'webm'],
     ['video/webm', 'webm']
   ];
-  // With sound, the audio codec is named too: an MP4 that only names H.264 can end up holding Opus, which many players cut off.
-  const AUDIO_FORMATS = [
-    ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'mp4'],
-    ['video/webm;codecs=vp9,opus', 'webm'],
-    ['video/webm;codecs=vp8,opus', 'webm']
-  ];
 
   const clamp = (n) => Math.max(0, Math.min(1, n));
   const ease = (n) => 1 - Math.pow(1 - clamp(n), 3);
@@ -55,10 +49,9 @@
   const sum = (a) => a.reduce((n, x) => n + x, 0);
   const abortError = () => { const e = new Error('Cancelled.'); e.name = 'AbortError'; return e; };
 
-  function supportedFormat(withAudio) {
+  function supportedFormat() {
     if (typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream) return null;
-    const list = withAudio ? [...AUDIO_FORMATS, ...FORMATS] : FORMATS;
-    const f = list.find(([mime]) => MediaRecorder.isTypeSupported(mime));
+    const f = FORMATS.find(([mime]) => MediaRecorder.isTypeSupported(mime));
     return f ? { mime: f[0], ext: f[1] } : null;
   }
 
@@ -293,52 +286,6 @@
     });
   }
 
-  // Keyboard clicks for the typing animation, plus a soft pop when the comment is sent.
-  // Rendered in real time into a stream that is recorded together with the canvas.
-  function typingAudio(s) {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC || (!s.clip && !s.typeAt.some((v) => v !== undefined))) return null;
-    try {
-      const ac = new AC();
-      ac.resume().catch(() => {});
-      const dest = ac.createMediaStreamDestination();
-      // The uploaded clip's own sound goes to the recording only, not to the speakers.
-      if (s.clip) ac.createMediaElementSource(s.clip).connect(dest);
-      const click = (when, f, vol, dur) => {
-        const o = ac.createOscillator();
-        const g = ac.createGain();
-        o.type = 'square';
-        o.frequency.value = f;
-        g.gain.setValueAtTime(vol, when);
-        g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-        o.connect(g);
-        g.connect(dest);
-        o.start(when);
-        o.stop(when + dur + 0.01);
-      };
-      return {
-        track: dest.stream.getAudioTracks()[0],
-        // Called as the recording starts, so offsets line up with the video clock.
-        schedule() {
-          const base = ac.currentTime + 0.05;
-          s.rows.forEach((r, i) => {
-            if (s.typeAt[i] === undefined) return;
-            const start = s.typeAt[i] + FADE;
-            const span = s.typeLen[i] - FADE;
-            const n = r.text.length;
-            for (let k = 0; k < n; k++) {
-              if (/\s/.test(r.text[k]) && k && Math.random() < 0.3) continue;
-              const jitter = (Math.random() - 0.5) * 0.01;
-              click(base + start + (k / n) * span + jitter, 1400 + Math.random() * 900, 0.05 + Math.random() * 0.03, 0.03);
-            }
-            click(base + s.at[i] - PRESS, 520, 0.09, 0.12);
-          });
-        },
-        close() { ac.close().catch(() => {}); }
-      };
-    } catch (e) { return null; }
-  }
-
   async function render(post, opts) {
     const o = opts || {};
     const probeFormat = supportedFormat();
@@ -353,10 +300,8 @@
     const ctx = canvas.getContext('2d');
     frame(ctx, s, 0);
     const stream = canvas.captureStream(FPS);
-    const audio = typingAudio(s);
-    const format = (audio && supportedFormat(true)) || supportedFormat();
-    if (s.clip && !audio) s.clip.muted = true;
-    if (audio && audio.track) stream.addTrack(audio.track);
+    if (s.clip) s.clip.muted = true;
+    const format = probeFormat;
     const rec = new MediaRecorder(stream, { mimeType: format.mime, videoBitsPerSecond: BITRATE });
     const chunks = [];
     rec.addEventListener('dataavailable', (e) => { if (e.data && e.data.size) chunks.push(e.data); });
@@ -364,7 +309,7 @@
     return new Promise((resolve, reject) => {
       let timer = null;
       let cancelled = false;
-      const stop = () => { clearInterval(timer); if (s.clip) s.clip.pause(); if (audio) audio.close(); stream.getTracks().forEach((tr) => tr.stop()); };
+      const stop = () => { clearInterval(timer); if (s.clip) s.clip.pause(); stream.getTracks().forEach((tr) => tr.stop()); };
       rec.addEventListener('error', (e) => { stop(); reject((e && e.error) || new Error('The video could not be recorded.')); });
       rec.addEventListener('stop', () => {
         stop();
@@ -373,7 +318,6 @@
       });
       if (o.signal) o.signal.addEventListener('abort', () => { cancelled = true; if (rec.state !== 'inactive') rec.stop(); else { stop(); reject(abortError()); } });
       rec.start(1000);
-      if (audio) audio.schedule();
       const t0 = performance.now();
       let clipStarted = false;
       // A timer rather than requestAnimationFrame, which a background tab stops completely.
