@@ -137,7 +137,12 @@
     const typeLen = [];
     const comps = [];
     let cur = hold(postText, postPic, HOLD_POST);
-    if (post.kind === 'video' && post.media && post.media.provider) cur += VIDEO_HOLD * speed; // the video "plays", then the comments start
+    // An uploaded clip plays in full, then the comments start; otherwise a player card stands in for the embed.
+    const clip = t.video;
+    const clipLen = clip && isFinite(clip.duration) ? Math.min(clip.duration, 180) : 0;
+    const clipAt = clipLen ? 0.5 : 0;
+    if (clipLen) cur = Math.max(cur, clipAt + clipLen + 0.4);
+    else if (post.kind === 'video' && post.media && post.media.provider) cur += VIDEO_HOLD * speed;
     // A carousel is swiped through slide by slide, then rests a moment on the last one before the comments start.
     const swipes = [];
     if (t.carousel) {
@@ -194,7 +199,7 @@
     });
     // The card's top edge is fixed by the tallest it gets; the post then stays where it is.
     const top = Math.round((H - Math.min(peak, avail)) / 2);
-    return { bg, plan, head, foot, rows, at, typeAt, typeLen, comps, hide, top, seconds, swipes, car: t.carousel, stats: new Map(), moreH };
+    return { bg, plan, head, foot, rows, clip: clipLen ? clip : null, clipAt, at, typeAt, typeLen, comps, hide, top, seconds, swipes, car: t.carousel, stats: new Map(), moreH };
   }
 
   // One frame at time t (seconds).
@@ -285,10 +290,13 @@
   // Rendered in real time into a stream that is recorded together with the canvas.
   function typingAudio(s) {
     const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC || !s.typeAt.some((v) => v !== undefined)) return null;
+    if (!AC || (!s.clip && !s.typeAt.some((v) => v !== undefined))) return null;
     try {
       const ac = new AC();
+      ac.resume().catch(() => {});
       const dest = ac.createMediaStreamDestination();
+      // The uploaded clip's own sound goes to the recording only, not to the speakers.
+      if (s.clip) ac.createMediaElementSource(s.clip).connect(dest);
       const click = (when, f, vol, dur) => {
         const o = ac.createOscillator();
         const g = ac.createGain();
@@ -339,6 +347,7 @@
     frame(ctx, s, 0);
     const stream = canvas.captureStream(FPS);
     const audio = typingAudio(s);
+    if (s.clip && !audio) s.clip.muted = true;
     if (audio && audio.track) stream.addTrack(audio.track);
     const rec = new MediaRecorder(stream, { mimeType: format.mime, videoBitsPerSecond: BITRATE });
     const chunks = [];
@@ -347,7 +356,7 @@
     return new Promise((resolve, reject) => {
       let timer = null;
       let cancelled = false;
-      const stop = () => { clearInterval(timer); if (audio) audio.close(); stream.getTracks().forEach((tr) => tr.stop()); };
+      const stop = () => { clearInterval(timer); if (s.clip) s.clip.pause(); if (audio) audio.close(); stream.getTracks().forEach((tr) => tr.stop()); };
       rec.addEventListener('error', (e) => { stop(); reject((e && e.error) || new Error('The video could not be recorded.')); });
       rec.addEventListener('stop', () => {
         stop();
@@ -358,9 +367,15 @@
       rec.start(1000);
       if (audio) audio.schedule();
       const t0 = performance.now();
+      let clipStarted = false;
       // A timer rather than requestAnimationFrame, which a background tab stops completely.
       timer = setInterval(() => {
         const t = Math.min(s.seconds, (performance.now() - t0) / 1000);
+        if (s.clip && !clipStarted && t >= s.clipAt) {
+          clipStarted = true;
+          s.clip.currentTime = 0;
+          s.clip.play().catch(() => {});
+        }
         frame(ctx, s, t);
         if (o.onProgress) o.onProgress(t / s.seconds);
         if (t >= s.seconds && rec.state !== 'inactive') {

@@ -109,11 +109,31 @@
       case 'video':
         c.input = h('textarea', { rows: 2, placeholder: 'Paste a YouTube, Instagram or TikTok link, or its embed code' }, existing.provider ? FB.media.watchUrl(existing) : '');
         c.orientation = choice([['', 'Automatic'], ['landscape', 'Landscape (16:9)'], ['portrait', 'Portrait (9:16)'], ['square', 'Square (1:1)'], ['fourfive', 'Portrait (4:5)'], ['wide', 'Wide (1.91:1)']], existing.orientation || '');
+        // Optional clip, kept as a data URL in a hidden field (so drafts restore it).
+        c.file = h('input', { type: 'hidden', value: existing.file || '' });
+        const vfile = h('input', { type: 'file', accept: 'video/mp4,video/webm' });
+        const vpreview = h('span', { class: 'photo-preview' });
+        const vpaint = () => vpreview.replaceChildren(c.file.value ? h('video', { class: 'cover-preview', src: c.file.value, controls: true, muted: true, width: 160 }) : '');
+        vpaint();
+        c.file.addEventListener('input', vpaint);
+        vfile.addEventListener('change', () => {
+          const f = vfile.files[0];
+          if (!f) return;
+          if (f.size > 5 * 1024 * 1024) { vfile.value = ''; return ui.flash('Choose a video of 5 MB or less.', 'error'); }
+          const rd = new FileReader();
+          rd.onload = () => { c.file.value = rd.result; vpaint(); };
+          rd.onerror = () => ui.flash('The video could not be read.', 'error');
+          rd.readAsDataURL(f);
+        });
+        const vclear = h('button', { type: 'button', class: 'btn btn-small' }, 'Remove video');
+        vclear.addEventListener('click', () => { c.file.value = ''; vfile.value = ''; vpaint(); });
         rows = [
-          labelled('Video link or embed code', c.input, 'Nothing is uploaded. Only the provider and video id are stored; the player loads from the provider when a reader clicks play.'),
-          labelled('Shape', c.orientation, 'Automatic: Shorts, Reels and TikTok are portrait; other YouTube videos are landscape. For an Instagram post, pick its own shape (Square, 4:5, Wide) to show just the video, without Instagram\u2019s header and footer.')
+          labelled('Video link or embed code', c.input, 'Only the provider and video id are stored; the player loads from the provider when a reader clicks play.'),
+          labelled('Shape', c.orientation, 'Automatic: Shorts, Reels and TikTok are portrait; other YouTube videos are landscape. For an Instagram post, pick its own shape (Square, 4:5, Wide) to show just the video, without Instagram\u2019s header and footer.'),
+          labelled('Video file (optional)', vfile, 'MP4 or WebM, 5 MB at most. When attached it plays in the feed instead of the embed, and the Reels export plays it in full before the comments appear.'),
+          h('div', { class: 'field' }, vpreview, ' ', vclear, c.file)
         ];
-        read = () => ({ input: c.input.value, orientation: c.orientation.value });
+        read = () => ({ input: c.input.value, orientation: c.orientation.value, file: c.file.value });
         break;
       case 'music':
         c.title = text(existing.title, { placeholder: 'Song title', maxlength: 120 });

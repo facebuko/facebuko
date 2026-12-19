@@ -145,6 +145,21 @@
   // The third-party player loads only after a click: faster feed and no tracking until then.
   ui.video = function (m) {
     const name = FB.media.providerName(m.provider);
+    if (m.file) {
+      // An uploaded clip: a native player (its own controls stop and replay it), autoplaying muted when first in view.
+      const vid = h('video', { class: 'video-file video-file-' + m.orientation, src: m.file, controls: true, muted: true, playsinline: true, preload: 'metadata', 'aria-label': name + ' video' });
+      vid.muted = true;
+      if ('IntersectionObserver' in window) {
+        const io = new IntersectionObserver((entries) => {
+          if (!entries.some((e) => e.isIntersecting)) return;
+          io.disconnect();
+          vid.play().catch(() => {});
+        }, { threshold: 0.6 });
+        io.observe(vid);
+      }
+      return h('div', { class: 'video-wrap' }, vid,
+        h('p', { class: 'video-link meta' }, h('a', { href: FB.media.watchUrl(m), target: '_blank', rel: 'noopener noreferrer nofollow' }, 'Open on ' + name)));
+    }
     const play = h('button', { type: 'button', class: 'video-facade', 'aria-label': 'Play ' + name + ' video' },
       h('span', { class: 'play-icon', 'aria-hidden': 'true' }),
       h('span', { class: 'video-provider' }, name),

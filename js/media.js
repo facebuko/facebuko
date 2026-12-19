@@ -80,6 +80,8 @@
 
   const DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|svg\+xml)[;,]/i;
   const DATA_AUDIO = /^data:audio\/(?:wav|x-wav|mpeg|mp3|ogg|webm|mp4)[;,]/i;
+  const DATA_VIDEO = /^data:video\/(?:mp4|webm);/i;
+  const MAX_VIDEO_CHARS = 7000000; // about 5 MB of video once base64-encoded
 
   const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
   // hero: wide photo on top; grid: 2x2 squares; side: tall portrait on the left, squares on the right.
@@ -234,7 +236,15 @@
         if (!hit) throw new Error('Paste a YouTube, Instagram or TikTok link (or its embed code).');
         const SHAPES = ['landscape', 'portrait', 'square', 'fourfive', 'wide'];
         const orientation = SHAPES.includes(raw.orientation) ? raw.orientation : hit.orientation;
-        return { provider: hit.provider, ref: hit.ref, orientation };
+        const out = { provider: hit.provider, ref: hit.ref, orientation };
+        // Optional uploaded clip (a data URL); the Reels export plays it in full.
+        const file = String(raw.file || '').trim();
+        if (file) {
+          if (!DATA_VIDEO.test(file)) throw new Error('The uploaded video must be an MP4 or WebM file.');
+          if (file.length > MAX_VIDEO_CHARS) throw new Error('The uploaded video is too large (5 MB at most).');
+          out.file = file;
+        }
+        return out;
       }
       case 'music': {
         const m = { title: clip(raw.title, 120), artist: clip(raw.artist, 120), album: clip(raw.album, 120), cover: '', audio_url: '', link: '' };

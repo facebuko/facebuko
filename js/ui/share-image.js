@@ -29,6 +29,24 @@
     });
   }
 
+  // An uploaded clip as a video element positioned on its first frame (null if it cannot be read).
+  function loadVideo(src) {
+    return new Promise((resolve) => {
+      if (!/^data:video\//i.test(src || '')) return resolve(null);
+      const v = document.createElement('video');
+      v.preload = 'auto';
+      v.playsInline = true;
+      const done = (ok) => resolve(ok ? v : null);
+      v.addEventListener('error', () => done(false), { once: true });
+      v.addEventListener('loadeddata', () => {
+        if (!isFinite(v.duration)) return done(true);
+        v.addEventListener('seeked', () => done(true), { once: true });
+        v.currentTime = 0.01;
+      }, { once: true });
+      v.src = src;
+    });
+  }
+
   function roundRect(ctx, x, y, w, h, r) {
     ctx.beginPath();
     ctx.moveTo(x + r, y);
@@ -470,6 +488,7 @@
     const author = post.author;
     const frameOf = (post.kind === 'carousel' && post.media && post.media.images && post.media.images.length > 1) ? post.media : null;
     const carSlides = frameOf ? await Promise.all(frameOf.images.map((im) => load(im.url))) : null;
+    const videoEl = post.kind === 'video' && post.media && post.media.file ? await loadVideo(post.media.file) : null;
     const car = { pos: 0, n: carSlides ? carSlides.length : 0 }; // pos = which slide is showing (fractional while swiping); the Reels video moves it
     const breaking = (FB.media.clean(post) || {}).kind === 'breaking' ? FB.media.clean(post).media : null;
     const shared = (FB.media.clean(post) || {}).kind === 'share' ? FB.media.clean(post).media : null;
@@ -681,6 +700,23 @@
               cropFill(c, img, left + dx, y, fw, fh);
               c.restore();
             });
+            c.restore();
+          }
+        });
+      } else if (videoEl && videoEl.videoWidth) {
+        // The uploaded clip, scaled to fit and never cropped; the Reels video plays it in place.
+        const ratio = videoEl.videoHeight / videoEl.videoWidth;
+        const vh = Math.min(Math.round(INNER * ratio), Math.round(780 * s));
+        const vw = Math.round(vh / ratio);
+        items.push({
+          h: vh,
+          draw(c, x, y) {
+            c.save();
+            roundRect(c, x + (INNER - vw) / 2, y, vw, vh, 14);
+            c.clip();
+            c.fillStyle = '#000';
+            c.fillRect(x + (INNER - vw) / 2, y, vw, vh);
+            c.drawImage(videoEl, x + (INNER - vw) / 2, y, vw, vh);
             c.restore();
           }
         });
@@ -914,7 +950,7 @@
       };
       return { items, gap, h: PAD * 2 + items.reduce((n, i) => n + i.h, 0) + gap * (items.length - 1), rows, rgap, headCount, stats, more, composer, likes };
     };
-    return { plan, count: comments.length, carousel: carSlides ? car : null };
+    return { plan, count: comments.length, carousel: carSlides ? car : null, video: videoEl && videoEl.videoWidth ? videoEl : null };
   }
 
   // The largest type scale at which the whole thread fits in `avail` px; past the smallest, the last comments are replaced by a count.
