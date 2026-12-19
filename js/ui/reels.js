@@ -96,7 +96,9 @@
   }
 
   // Everything that does not change between frames: the layout, when each comment is typed and appears, and when it is hidden.
-  async function prepare(post) {
+  async function prepare(post, settings) {
+    const speed = Math.min(1, Math.max(0.5, Number(settings && settings.speed) || 1));
+    const typer = settings && 'typer' in settings ? settings.typer : post.author.id || post.author.handle;
     const K = ui.shareImages.kit;
     const probe = document.createElement('canvas').getContext('2d');
     const avail = H - MARGIN * 2;
@@ -120,7 +122,7 @@
       if (!t) return 0;
       return Math.max(t.split(/\s+/).length, t.length / 7); // unspaced scripts count by length
     };
-    const hold = (text, pic, min) => Math.min(HOLD_MAX, Math.max(min, words(text) / READ_WPS + (pic ? MEDIA_READ : 0)));
+    const hold = (text, pic, min) => speed * Math.min(HOLD_MAX, Math.max(min, words(text) / READ_WPS + (pic ? MEDIA_READ : 0)));
     const m = post.media || {};
     const postText = [post.title, FB.markup.plain(post.body || '', 2000), m.headline, m.text, m.subhead].filter(Boolean).join(' ');
     const postPic = !!(K.mediaSrc(post) || (m.images && m.images.length));
@@ -130,7 +132,7 @@
     const comps = [];
     let cur = hold(postText, postPic, HOLD_POST);
     rows.forEach((r, i) => {
-      const typed = r.mine && r.text;
+      const typed = typer && r.who === typer && r.text;
       if (typed) {
         typeAt[i] = cur;
         typeLen[i] = Math.min(TYPE_MAX, Math.max(TYPE_MIN, r.text.length / TYPE_CPS)) + FADE;
@@ -268,7 +270,7 @@
     const format = supportedFormat();
     if (!format) throw new Error('This browser cannot record video. Use a recent Chrome, Edge or Firefox.');
     if (o.signal && o.signal.aborted) throw abortError();
-    const s = await prepare(post);
+    const s = await prepare(post, o.settings);
     if (o.signal && o.signal.aborted) throw abortError();
 
     const canvas = document.createElement('canvas');

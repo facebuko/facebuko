@@ -402,6 +402,11 @@
 .reels-body progress { width: 100%; }
 .reels-video { display: block; width: auto; max-width: 100%; height: min(70vh, 640px); aspect-ratio: 9 / 16; margin: 0 auto; background: #000; }
 .reels-actions { margin: 10px 0 0; }
+.reels-opt { display: block; margin: 4px 0; }
+.reels-custom { margin: 8px 0 0; padding: 8px 10px; border: 1px solid #d8dfea; background: #f7f7f7; }
+.reels-custom[hidden] { display: none; }
+.reels-custom label { display: block; margin: 6px 0; }
+.reels-custom input[type=range], .reels-custom select { width: 100%; max-width: 320px; }
 .share-sub { margin: 10px 14px 4px; font-weight: bold; color: var(--gray-dark); }
 .share-targets { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; padding: 0 14px; margin: 0; list-style: none; align-items: stretch; }
 .share-targets > li { display: flex; }

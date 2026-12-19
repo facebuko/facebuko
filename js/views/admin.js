@@ -754,7 +754,7 @@
   function reelDialog(post) {
     const reels = FB.ui.reels;
     const base = 'facebuko-reel-' + post.author.handle + '-' + post.id.slice(0, 8);
-    const ctrl = new AbortController();
+    let ctrl = new AbortController();
     let result = null;
     let videoUrl = '';
 
@@ -773,17 +773,65 @@
 
     const bar = h('progress', { max: 100, value: 0, 'aria-label': 'Video progress' });
     const note = h('p', { class: 'meta' }, 'Preparing\u2026');
-    body.append(
-      h('p', { class: 'reels-loading', role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), ' Generating the video\u2026'),
-      bar, note,
-      h('p', { class: 'meta' }, 'The video is recorded in real time. Keep this tab open until it finishes.'),
-      h('p', { class: 'reels-actions' }, cancel('Cancel')));
+    const backBtn = () => {
+      const b = h('button', { type: 'button', class: 'btn' }, 'Back to settings');
+      b.addEventListener('click', () => { ctrl.abort(); settingsView(); });
+      return b;
+    };
+
+    function settingsView() {
+      ctrl = new AbortController();
+      result = null;
+      if (videoUrl) URL.revokeObjectURL(videoUrl);
+      videoUrl = '';
+      const authorKey = post.author.id || post.author.handle;
+      const people = new Map([[authorKey, post.author.display_name + ' (author)']]);
+      (post.comments || []).forEach((c) => people.set(c.author.id || c.author.handle, people.get(c.author.id || c.author.handle) || c.author.display_name));
+      const radio = (value, label, checked) => h('label', { class: 'reels-opt' }, h('input', { type: 'radio', name: 'reels-mode', value, checked }), ' ' + label);
+      const defRadio = radio('default', 'Default settings', true);
+      const cusRadio = radio('custom', 'Customize', false);
+      const speed = h('input', { type: 'range', min: 0.5, max: 1, step: 0.05, value: 1, 'aria-label': 'Display on reading speed' });
+      const speedOut = h('output', null, '1.0');
+      speed.addEventListener('input', () => { speedOut.textContent = Number(speed.value).toFixed(2).replace(/0$/, ''); });
+      const typer = h('select', { 'aria-label': 'Halt on user' }, h('option', { value: '' }, 'None'));
+      people.forEach((name, key) => typer.append(h('option', { value: key, selected: key === authorKey }, name)));
+      const custom = h('div', { class: 'reels-custom', hidden: true },
+        h('label', null, 'Display on reading speed ', speedOut, h('br'), speed, h('br'), h('span', { class: 'meta' }, '1.0 as is; 0.5 shows each item for half the time (faster).')),
+        h('label', null, 'Halt on user ', h('br'), typer, h('br'), h('span', { class: 'meta' }, 'This user\u2019s comments are typed out before they appear.')));
+      const sync = () => { custom.hidden = !cusRadio.querySelector('input').checked; };
+      defRadio.addEventListener('change', sync);
+      cusRadio.addEventListener('change', sync);
+      const go = h('button', { type: 'button', class: 'btn btn-primary' }, 'Export');
+      go.addEventListener('click', () => {
+        const isCustom = cusRadio.querySelector('input').checked;
+        start(isCustom ? { speed: Number(speed.value), typer: typer.value || null } : undefined);
+      });
+      body.replaceChildren(
+        h('p', { class: 'meta' }, 'Choose how the video is made.'),
+        h('div', { class: 'reels-modes', role: 'radiogroup' }, defRadio, cusRadio), custom,
+        h('p', { class: 'reels-actions' }, go, ' ', cancel('Cancel')));
+    }
+
+    function start(settings) {
+      bar.value = 0;
+      note.textContent = 'Preparing\u2026';
+      body.replaceChildren(
+        h('p', { class: 'reels-loading', role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), ' Generating the video\u2026'),
+        bar, note,
+        h('p', { class: 'meta' }, 'The video is recorded in real time. Keep this tab open until it finishes.'),
+        h('p', { class: 'reels-actions' }, backBtn(), ' ', cancel('Cancel')));
+      generate(settings);
+    }
 
     document.body.append(dialog);
     dialog.showModal();
+    settingsView();
 
+    function generate(settings) {
+    const signal = ctrl.signal;
     reels.render(post, {
-      signal: ctrl.signal,
+      signal,
+      settings,
       onProgress: (p) => { bar.value = Math.round(p * 100); note.textContent = Math.round(p * 100) + '%'; }
     }).then((r) => {
       result = r;
@@ -808,11 +856,12 @@
       body.replaceChildren(
         video,
         h('p', { class: 'meta' }, r.width + ' \u00d7 ' + r.height + ' \u00b7 ' + r.seconds.toFixed(1) + ' s \u00b7 ' + (r.blob.size / 1048576).toFixed(1) + ' MB \u00b7 ' + r.ext.toUpperCase()),
-        h('p', { class: 'reels-actions' }, save, ' ', cancel('Cancel')));
+        h('p', { class: 'reels-actions' }, save, ' ', backBtn(), ' ', cancel('Cancel')));
     }, (err) => {
       if (err && err.name === 'AbortError') return;
-      body.replaceChildren(h('p', { class: 'empty', role: 'alert' }, (err && err.message) || 'The video could not be created.'), h('p', { class: 'reels-actions' }, cancel('Close')));
+      body.replaceChildren(h('p', { class: 'empty', role: 'alert' }, (err && err.message) || 'The video could not be created.'), h('p', { class: 'reels-actions' }, backBtn(), ' ', cancel('Close')));
     });
+    }
   }
 
   async function reelsList() {

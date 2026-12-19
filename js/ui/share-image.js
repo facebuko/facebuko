@@ -488,6 +488,7 @@
         return {
           h: rh,
           mine: !!(post.author.id && cm.author.id === post.author.id),
+          who: cm.author.id || cm.author.handle,
           text: FB.markup.plain(cm.body || '', 300),
           pic: !!pic,
           draw(c, x, y) {
