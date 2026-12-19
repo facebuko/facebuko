@@ -305,9 +305,12 @@
   }
 
   /* ---------------- Story: 1080 x 1920 ---------------- */
-  async function story(post) {
+  /* The post and its comments as drawable parts, shared by the Story and the Reels video.
+   * plan(s, limit, capLines) -> { items, gap, h, rows, rgap, headCount }: items are { h, draw(ctx, x, y) } in order; the
+   * comment box is items[headCount] (present when rows.length), with one { h, draw } per comment in rows. */
+  async function thread(post, ctx, cardW, pad, opts) {
     const author = post.author;
-    const [coverImg, avatarImg, single, gallery] = await Promise.all([load(ui.coverOf(author)), load(ui.photoOf(author)), load(mediaSrc(post)), galleryImage(post, 1000)]);
+    const [avatarImg, single, gallery] = await Promise.all([load(ui.photoOf(author)), load(mediaSrc(post)), galleryImage(post, 1000)]);
     const mediaImg = gallery ? { naturalWidth: gallery.width, naturalHeight: gallery.height, canvas: gallery } : single;
     const comments = orderedComments(post);
     const people = new Map();
@@ -319,15 +322,8 @@
       const img = await load(c.image_url || c.gif_url);
       if (img) pics.set(c.id, img);
     }));
-    const canvas = document.createElement('canvas');
-    canvas.width = STORY.w;
-    canvas.height = STORY.h;
-    const ctx = canvas.getContext('2d');
-    const avail = STORY.h - STORY.safe * 2;
-    const CARD_X = 60;
-    const CARD_W = STORY.w - CARD_X * 2;
-    const PAD = 36;
-    const INNER = CARD_W - PAD * 2;
+    const PAD = pad;
+    const INNER = cardW - pad * 2;
     const caption = captionOf(post);
     const action = shareAction(post);
     const wroteTo = action && action.kind === 'wrote' ? action : null;
@@ -406,6 +402,7 @@
       }
       const likes = (post.likes || []).length;
       items.push(para(ctx, FB.plural(likes, 'like') + ' \u00b7 ' + FB.plural(comments.length, 'comment'), Math.round(28 * s), 'bold', '#808080', INNER));
+      const headCount = items.length;
       // Comments sit in Facebuko's grey comment box, each with its square avatar on the left.
       const rows = comments.slice(0, limit).map((cm) => {
         const indent = cm.parent_id ? Math.round(72 * s) : 0;
@@ -425,7 +422,8 @@
           ph = Math.round(pic.naturalHeight * k);
         }
         const picGap = pic ? 8 : 0;
-        const meta = para(ctx, FB.fullDate(cm.created_at), Math.round(22 * s), 'normal', '#808080', bw);
+        const cl = opts && opts.commentLikes ? (cm.likes || []).length : 0;
+        const meta = para(ctx, FB.fullDate(cm.created_at) + (cl ? ' \u00b7 ' + FB.plural(cl, 'like') : ''), Math.round(22 * s), 'normal', '#808080', bw);
         const rh = Math.max(face, name.h + body.h + picGap + ph + meta.h + 4);
         return {
           h: rh,
@@ -438,8 +436,8 @@
           }
         };
       });
+      const rgap = Math.round(14 * s);
       if (rows.length) {
-        const rgap = Math.round(14 * s);
         const bh = rows.reduce((n, r) => n + r.h, 0) + rgap * (rows.length - 1) + 24;
         items.push({
           h: bh,
@@ -470,20 +468,38 @@
         }
       });
       const gap = Math.round(20 * s);
-      return { items, gap, h: PAD * 2 + items.reduce((n, i) => n + i.h, 0) + gap * (items.length - 1) };
+      return { items, gap, h: PAD * 2 + items.reduce((n, i) => n + i.h, 0) + gap * (items.length - 1), rows, rgap, headCount };
     };
+    return { plan, count: comments.length };
+  }
 
+  // The largest type scale at which the whole thread fits in `avail` px; past the smallest, the last comments are replaced by a count.
+  function fit(t, avail, scales) {
     let p = null;
-    for (const s of [1, 0.9, 0.8, 0.7, 0.6, 0.5]) {
-      p = plan(s, comments.length, 0);
+    for (const s of scales) {
+      p = t.plan(s, t.count, 0);
+      if (p.h <= avail) return p;
+    }
+    const small = scales[scales.length - 1];
+    for (let limit = t.count - 1; limit >= 0; limit--) {
+      p = t.plan(small, limit, 12);
       if (p.h <= avail) break;
     }
-    if (p.h > avail) { // too long even at the smallest type: keep the first comments and count the rest
-      for (let limit = comments.length - 1; limit >= 0; limit--) {
-        p = plan(0.5, limit, 12);
-        if (p.h <= avail) break;
-      }
-    }
+    return p;
+  }
+
+  async function story(post) {
+    const author = post.author;
+    const canvas = document.createElement('canvas');
+    canvas.width = STORY.w;
+    canvas.height = STORY.h;
+    const ctx = canvas.getContext('2d');
+    const avail = STORY.h - STORY.safe * 2;
+    const CARD_X = 60;
+    const CARD_W = STORY.w - CARD_X * 2;
+    const PAD = 36;
+    const [coverImg, t] = await Promise.all([load(ui.coverOf(author)), thread(post, ctx, CARD_W, PAD)]);
+    const p = fit(t, avail, [1, 0.9, 0.8, 0.7, 0.6, 0.5]);
 
     paintCover(ctx, 0, 0, STORY.w, STORY.h, author, coverImg);
     ctx.fillStyle = 'rgba(0, 0, 0, .45)';
@@ -723,5 +739,5 @@
   const groupCover = (group) => profileCover(asProfile(group));
   const groupStory = (group, members) => profileStory(asProfile(group), null, { tiles: [{ n: members, label: members === 1 ? 'Member' : 'Members' }] });
 
-  ui.shareImages = { story, cover, profileStory, profileCover, groupStory, groupCover, STORY };
+  ui.shareImages = { story, cover, profileStory, profileCover, groupStory, groupCover, STORY, kit: { thread, fit, load, cropFill, paintCover, roundRect, mediaSrc, FONT } };
 })();

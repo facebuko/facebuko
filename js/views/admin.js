@@ -750,8 +750,100 @@
     return h('div', null, h('h2', { class: 'section-title' }, 'Edit media'), form);
   }
 
+  /* ---- Reels Editor: export a post and its conversation as a vertical 1080x1920 video ---- */
+  function reelDialog(post) {
+    const reels = FB.ui.reels;
+    const base = 'facebuko-reel-' + post.author.handle + '-' + post.id.slice(0, 8);
+    const ctrl = new AbortController();
+    let result = null;
+    let videoUrl = '';
+
+    const dialog = h('dialog', { class: 'share-dialog reels-dialog', 'aria-labelledby': 'reels-title' });
+    const body = h('div', { class: 'reels-body' });
+    const close = h('button', { type: 'button', class: 'share-close', 'aria-label': 'Close' }, '\u00d7');
+    dialog.append(h('div', { class: 'share-head' }, h('h2', { id: 'reels-title' }, 'Reels Editor'), close), body);
+    const cancel = (label) => {
+      const b = h('button', { type: 'button', class: 'btn' }, label);
+      b.addEventListener('click', () => dialog.close());
+      return b;
+    };
+    close.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', (e) => { if (!result) { e.preventDefault(); dialog.close(); } });
+    dialog.addEventListener('close', () => { ctrl.abort(); if (videoUrl) URL.revokeObjectURL(videoUrl); dialog.remove(); });
+
+    const bar = h('progress', { max: 100, value: 0, 'aria-label': 'Video progress' });
+    const note = h('p', { class: 'meta' }, 'Preparing\u2026');
+    body.append(
+      h('p', { class: 'reels-loading', role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), ' Generating the video\u2026'),
+      bar, note,
+      h('p', { class: 'meta' }, 'The video is recorded in real time. Keep this tab open until it finishes.'),
+      h('p', { class: 'reels-actions' }, cancel('Cancel')));
+
+    document.body.append(dialog);
+    dialog.showModal();
+
+    reels.render(post, {
+      signal: ctrl.signal,
+      onProgress: (p) => { bar.value = Math.round(p * 100); note.textContent = Math.round(p * 100) + '%'; }
+    }).then((r) => {
+      result = r;
+      videoUrl = URL.createObjectURL(r.blob);
+      const video = h('video', { class: 'reels-video', src: videoUrl, controls: true, autoplay: true, muted: true, loop: true, playsinline: true, 'aria-label': 'Generated video' });
+      video.muted = true;
+      // A recorded file may not report its length; seeking far forward makes the browser find it.
+      video.addEventListener('loadedmetadata', () => {
+        if (video.duration !== Infinity) return;
+        video.currentTime = 1e101;
+        video.addEventListener('timeupdate', () => { video.currentTime = 0; }, { once: true });
+      });
+      const save = h('button', { type: 'button', class: 'btn btn-primary' }, 'Save video');
+      save.addEventListener('click', () => {
+        const a = h('a', { href: videoUrl, download: base + '.' + r.ext });
+        document.body.append(a);
+        a.click();
+        a.remove();
+        ui.flash('Video saved.');
+        dialog.close();
+      });
+      body.replaceChildren(
+        video,
+        h('p', { class: 'meta' }, r.width + ' \u00d7 ' + r.height + ' \u00b7 ' + r.seconds.toFixed(1) + ' s \u00b7 ' + (r.blob.size / 1048576).toFixed(1) + ' MB \u00b7 ' + r.ext.toUpperCase()),
+        h('p', { class: 'reels-actions' }, save, ' ', cancel('Cancel')));
+    }, (err) => {
+      if (err && err.name === 'AbortError') return;
+      body.replaceChildren(h('p', { class: 'empty', role: 'alert' }, (err && err.message) || 'The video could not be created.'), h('p', { class: 'reels-actions' }, cancel('Close')));
+    });
+  }
+
+  async function reelsList() {
+    if (!FB.ui.reels || !FB.ui.reels.supported()) return ui.empty('This browser cannot record video. Use a recent Chrome, Edge or Firefox.');
+    const posts = await api.listFeed({ limit: 500 });
+    if (!posts.length) return ui.empty('No published posts to export yet.');
+    const rows = posts.map((p) => {
+      const make = h('button', { type: 'button', class: 'btn btn-small btn-primary' }, 'Export video');
+      make.addEventListener('click', () => reelDialog(p));
+      return h('tr', null,
+        h('td', null, h('time', { datetime: p.created_at }, FB.fullDate(p.created_at))),
+        h('td', null, ui.profileLink(p.author)),
+        h('td', null,
+          p.kind && p.kind !== 'status' ? h('span', { class: 'kind kind-media' }, (FB.media.KINDS.find((k) => k[0] === p.kind) || [])[1] || p.kind) : null,
+          p.kind && p.kind !== 'status' ? ' ' : null,
+          p.title ? h('strong', null, p.title + ': ') : null,
+          FB.markup.plain(p.body, 90) || FB.media.summary(p, api.nameOf)),
+        h('td', { class: 'num' }, p.comments.length),
+        h('td', { class: 'num' }, p.likes.length),
+        h('td', { class: 'row-actions' }, make));
+    });
+    return h('div', null,
+      h('p', { class: 'toolbar' }, h('span', { class: 'meta' }, 'Pick a post to turn it and its conversation into a vertical 1080 \u00d7 1920 video.')),
+      h('div', { class: 'table-wrap' },
+        h('table', { class: 'table' },
+          h('thead', null, h('tr', null, ['Date', 'Author', 'Post', 'Comments', 'Likes', ''].map((t) => h('th', { scope: 'col' }, t)))),
+          h('tbody', null, rows))));
+  }
+
   /* ---- shell ---- */
-  const TABS = [['posts', 'Posts'], ['drafts', 'Draft'], ['media', 'Media'], ['gallery', 'Gallery'], ['fix', 'Fix'], ['profiles', 'Profiles'], ['groups', 'Groups'], ['categories', 'Categories'], ['data', 'Data'], ['account', 'Account']];
+  const TABS = [['posts', 'Posts'], ['drafts', 'Draft'], ['media', 'Media'], ['gallery', 'Gallery'], ['reels', 'Reels Editor'], ['fix', 'Fix'], ['profiles', 'Profiles'], ['groups', 'Groups'], ['categories', 'Categories'], ['data', 'Data'], ['account', 'Account']];
 
   FB.views.admin = async ([tab, sub]) => {
     if (!FB.auth.isAdmin()) return FB.views.login(); // defense in depth; the router also checks
@@ -763,6 +855,7 @@
     else if (tab === 'media') content = await mediaUpload();
     else if (tab === 'gallery') content = sub ? await mediaForm(sub) : await mediaGallery();
     else if (tab === 'fix') content = await fixList();
+    else if (tab === 'reels') content = await reelsList();
     else if (tab === 'profiles') content = sub ? await profileForm(sub) : await profilesList();
     else if (tab === 'groups') content = sub ? await groupForm(sub) : await groupsList();
     else if (tab === 'categories') content = await categories();

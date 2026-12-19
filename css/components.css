@@ -397,6 +397,11 @@
 .share-status { min-height: 1.4em; margin: 2px 14px 0; color: var(--gray-dark); }
 .share-more { margin: 0; padding: 0 14px 12px; }
 .share-dialog { max-height: calc(100vh - 24px); overflow-y: auto; }
+.reels-dialog { width: min(480px, calc(100vw - 24px)); }
+.reels-body { padding: 12px 14px 14px; }
+.reels-body progress { width: 100%; }
+.reels-video { display: block; width: auto; max-width: 100%; height: min(70vh, 640px); aspect-ratio: 9 / 16; margin: 0 auto; background: #000; }
+.reels-actions { margin: 10px 0 0; }
 .share-sub { margin: 10px 14px 4px; font-weight: bold; color: var(--gray-dark); }
 .share-targets { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; padding: 0 14px; margin: 0; list-style: none; align-items: stretch; }
 .share-targets > li { display: flex; }
