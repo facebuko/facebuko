@@ -282,9 +282,20 @@
     }
     return imgs.some(Boolean) ? canvas : null;
   }
+  // Like FB.markup.plain, but line breaks (and blank lines) are kept.
+  const plainLines = (text, max) => {
+    const s = String(text || '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/\*\*?|`/g, '')
+      .replace(/^[>-]\s+/gm, '')
+      .split('\n').map((l) => l.replace(/[^\S\n]+/g, ' ').trim()).join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    return max && s.length > max ? s.slice(0, max - 1).trimEnd() + '\u2026' : s;
+  };
   const captionOf = (post) => {
     const m = post.media || {};
-    return FB.markup.plain(post.body || '', 700) || m.headline || m.text || m.title || '';
+    return plainLines(post.body || '', 700) || FB.markup.plain(m.headline || m.text || m.title || '');
   };
   const shareAction = (post) => {
     const clean = FB.media.clean(post);
@@ -317,7 +328,7 @@
     const alt = String(c.gif_alt || '').trim();
     const pic = pics && pics.get(c.id);
     return [
-      FB.markup.plain(c.body || '', 300),
+      plainLines(c.body || '', 300),
       c.image_url && !(pic && c.image_url) ? '[photo]' : '',
       c.gif_url ? (pic ? (alt ? '*' + alt + '*' : '') : (alt ? '*' + alt + '* [GIF]' : '[GIF]')) : ''
     ].filter(Boolean).join(' ');
@@ -440,6 +451,9 @@
 
   async function thread(post, ctx, cardW, pad, opts) {
     const author = post.author;
+    const frameOf = (post.kind === 'carousel' && post.media && post.media.images && post.media.images.length > 1) ? post.media : null;
+    const carSlides = frameOf ? await Promise.all(frameOf.images.map((im) => load(im.url))) : null;
+    const car = { pos: 0, n: carSlides ? carSlides.length : 0 }; // pos = which slide is showing (fractional while swiping); the Reels video moves it
     const breaking = (FB.media.clean(post) || {}).kind === 'breaking' ? FB.media.clean(post).media : null;
     const breakingImg = breaking && breaking.image ? await load(breaking.image) : null;
     const friendTarget = (shareAction(post) || {}).kind === 'friend' ? shareAction(post).profile : null;
@@ -540,6 +554,34 @@
       if (breaking) {
         const card = breakingCard(ctx, breaking, author.display_name, Math.min(INNER, Math.round(760 * s)), breakingImg);
         items.push({ h: card.h, draw: (c, x, y) => card.draw(c, x + (INNER - card.h) / 2, y) });
+      } else if (carSlides) {
+        // The slides side by side in the post's frame; a swipe slides the strip sideways.
+        const ratio = { portrait: 5 / 4, landscape: 9 / 16 }[frameOf.shape] || 1;
+        const fh = Math.min(Math.round(INNER * ratio), Math.round(700 * s));
+        const fw = Math.round(fh / ratio);
+        const sgap = 16;
+        items.push({
+          h: fh,
+          draw(c, x, y) {
+            const left = x + (INNER - fw) / 2;
+            c.save();
+            roundRect(c, left, y, fw, fh, 14);
+            c.clip();
+            c.fillStyle = '#e9ebee';
+            c.fillRect(left, y, fw, fh);
+            carSlides.forEach((img, i) => {
+              const dx = (i - car.pos) * (fw + sgap);
+              if (!img || Math.abs(dx) >= fw) return;
+              c.save();
+              c.beginPath();
+              c.rect(left + Math.max(0, dx), y, fw - Math.abs(dx), fh);
+              c.clip();
+              cropFill(c, img, left + dx, y, fw, fh);
+              c.restore();
+            });
+            c.restore();
+          }
+        });
       } else if (mediaImg) {
         const ratio = mediaImg.naturalHeight / mediaImg.naturalWidth;
         if (mediaImg.canvas) {
@@ -553,14 +595,16 @@
             }
           });
         } else {
-        const ih = Math.min(Math.round(560 * s), Math.round((INNER * mediaImg.naturalHeight) / mediaImg.naturalWidth));
+        // One photo is never cropped: it is scaled down to fit and centred.
+        const ih = Math.min(Math.round(INNER * ratio), Math.round(700 * s));
+        const iw = Math.round(ih / ratio);
         items.push({
           h: ih,
           draw(c, x, y) {
             c.save();
-            roundRect(c, x, y, INNER, ih, 14);
+            roundRect(c, x + (INNER - iw) / 2, y, iw, ih, 14);
             c.clip();
-            cropFill(c, mediaImg, x, y, INNER, ih);
+            c.drawImage(mediaImg, x + (INNER - iw) / 2, y, iw, ih);
             c.restore();
           }
         });
@@ -703,7 +747,7 @@
       };
       return { items, gap, h: PAD * 2 + items.reduce((n, i) => n + i.h, 0) + gap * (items.length - 1), rows, rgap, headCount, stats, more, composer, likes };
     };
-    return { plan, count: comments.length };
+    return { plan, count: comments.length, carousel: carSlides ? car : null };
   }
 
   // The largest type scale at which the whole thread fits in `avail` px; past the smallest, the last comments are replaced by a count.

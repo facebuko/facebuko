@@ -29,6 +29,9 @@
   const TYPE_MIN = 1.2;
   const TYPE_MAX = 5;
   const PRESS = 0.3; // the Comment button is pressed this long before the comment appears
+  const SWIPE = 0.45; // one carousel swipe
+  const SLIDE_STAY = 1; // a carousel slide rests this long (scaled by the reading speed) before the next swipe
+  const CAROUSEL_END = 0.5; // the last slide rests this long before the comments start
   const BITRATE = 12000000; // near-lossless for flat, mostly still frames, yet small once encoded
   const FORMATS = [
     ['video/mp4;codecs=avc1.640028', 'mp4'],
@@ -40,6 +43,8 @@
 
   const clamp = (n) => Math.max(0, Math.min(1, n));
   const ease = (n) => 1 - Math.pow(1 - clamp(n), 3);
+  // A swipe: starts with the finger, ends settling softly (ease-in-out).
+  const swipeEase = (n) => { const p = clamp(n); return p * p * p * (p * (p * 6 - 15) + 10); };
   const sum = (a) => a.reduce((n, x) => n + x, 0);
   const abortError = () => { const e = new Error('Cancelled.'); e.name = 'AbortError'; return e; };
 
@@ -131,6 +136,14 @@
     const typeLen = [];
     const comps = [];
     let cur = hold(postText, postPic, HOLD_POST);
+    // A carousel is swiped through slide by slide, then rests a moment on the last one before the comments start.
+    const swipes = [];
+    if (t.carousel) {
+      for (let k = 1; k < t.carousel.n; k++) {
+        swipes.push(cur);
+        cur += SWIPE + (k < t.carousel.n - 1 ? SLIDE_STAY * speed : CAROUSEL_END);
+      }
+    }
     rows.forEach((r, i) => {
       const typed = typer && r.who === typer && r.text;
       if (typed) {
@@ -141,7 +154,7 @@
       } else at[i] = cur;
       cur = at[i] + hold(r.text, r.pic, HOLD_NEXT);
     });
-    const seconds = (rows.length ? cur : hold(postText, postPic, HOLD_POST)) + HOLD_END;
+    const seconds = cur + HOLD_END;
 
     const cardH = (vis, comp, hidden) => {
       const parts = [];
@@ -179,7 +192,7 @@
     });
     // The card's top edge is fixed by the tallest it gets; the post then stays where it is.
     const top = MARGIN + Math.round((avail - Math.min(peak, avail)) / 2);
-    return { bg, plan, head, foot, at, typeAt, typeLen, comps, hide, top, seconds, stats: new Map(), moreH };
+    return { bg, plan, head, foot, at, typeAt, typeLen, comps, hide, top, seconds, swipes, car: t.carousel, stats: new Map(), moreH };
   }
 
   // One frame at time t (seconds).
@@ -192,6 +205,7 @@
     ctx.drawImage(s.bg, 0, 0);
 
     const alpha = ease(t / FADE);
+    if (s.car) s.car.pos = sum(s.swipes.map((st) => swipeEase((t - st) / SWIPE)));
     const shown = rows.filter((r, i) => t >= at[i]).length;
     // Likes climb with each comment and reach the post's total on the last one.
     const likesTotal = plan.likes;
