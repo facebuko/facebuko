@@ -41,6 +41,12 @@
     ['video/webm;codecs=vp8', 'webm'],
     ['video/webm', 'webm']
   ];
+  // With sound, the audio codec is named too: an MP4 that only names H.264 can end up holding Opus, which many players cut off.
+  const AUDIO_FORMATS = [
+    ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'mp4'],
+    ['video/webm;codecs=vp9,opus', 'webm'],
+    ['video/webm;codecs=vp8,opus', 'webm']
+  ];
 
   const clamp = (n) => Math.max(0, Math.min(1, n));
   const ease = (n) => 1 - Math.pow(1 - clamp(n), 3);
@@ -49,9 +55,10 @@
   const sum = (a) => a.reduce((n, x) => n + x, 0);
   const abortError = () => { const e = new Error('Cancelled.'); e.name = 'AbortError'; return e; };
 
-  function supportedFormat() {
+  function supportedFormat(withAudio) {
     if (typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream) return null;
-    const f = FORMATS.find(([mime]) => MediaRecorder.isTypeSupported(mime));
+    const list = withAudio ? [...AUDIO_FORMATS, ...FORMATS] : FORMATS;
+    const f = list.find(([mime]) => MediaRecorder.isTypeSupported(mime));
     return f ? { mime: f[0], ext: f[1] } : null;
   }
 
@@ -334,8 +341,8 @@
 
   async function render(post, opts) {
     const o = opts || {};
-    const format = supportedFormat();
-    if (!format) throw new Error('This browser cannot record video. Use a recent Chrome, Edge or Firefox.');
+    const probeFormat = supportedFormat();
+    if (!probeFormat) throw new Error('This browser cannot record video. Use a recent Chrome, Edge or Firefox.');
     if (o.signal && o.signal.aborted) throw abortError();
     const s = await prepare(post, o.settings);
     if (o.signal && o.signal.aborted) throw abortError();
@@ -347,6 +354,7 @@
     frame(ctx, s, 0);
     const stream = canvas.captureStream(FPS);
     const audio = typingAudio(s);
+    const format = (audio && supportedFormat(true)) || supportedFormat();
     if (s.clip && !audio) s.clip.muted = true;
     if (audio && audio.track) stream.addTrack(audio.track);
     const rec = new MediaRecorder(stream, { mimeType: format.mime, videoBitsPerSecond: BITRATE });
