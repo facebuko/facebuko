@@ -36,10 +36,21 @@
       const v = document.createElement('video');
       v.preload = 'auto';
       v.playsInline = true;
+      v.muted = true;
       const done = (ok) => resolve(ok ? v : null);
       v.addEventListener('error', () => done(false), { once: true });
       v.addEventListener('loadeddata', () => {
-        if (!isFinite(v.duration)) return done(true);
+        if (!isFinite(v.duration)) {
+          // Recorded clips (webm) often carry no length; seeking far past the end makes the browser work it out.
+          v.addEventListener('timeupdate', () => {
+            if (!isFinite(v.duration)) return;
+            v.addEventListener('seeked', () => done(true), { once: true });
+            v.currentTime = 0.01;
+          }, { once: true });
+          v.currentTime = 1e7;
+          setTimeout(() => done(true), 3000);
+          return;
+        }
         v.addEventListener('seeked', () => done(true), { once: true });
         v.currentTime = 0.01;
       }, { once: true });

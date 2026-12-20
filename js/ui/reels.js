@@ -286,6 +286,8 @@
     });
   }
 
+  const clipLenOf = (s) => (s.clip && isFinite(s.clip.duration) ? Math.min(s.clip.duration, 180) : 0);
+
   async function render(post, opts) {
     const o = opts || {};
     const probeFormat = supportedFormat();
@@ -327,6 +329,8 @@
           clipStarted = true;
           s.clip.currentTime = 0;
           s.clip.play().catch(() => {});
+        } else if (s.clip && clipStarted && s.clip.paused && !s.clip.ended && t < s.clipAt + clipLenOf(s)) {
+          s.clip.play().catch(() => {}); // the browser paused it (autoplay policy, buffering): start again
         }
         frame(ctx, s, t);
         if (o.onProgress) o.onProgress(t / s.seconds);
