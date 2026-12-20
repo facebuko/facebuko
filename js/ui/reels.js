@@ -39,7 +39,12 @@
     ['video/mp4', 'mp4'],
     ['video/webm;codecs=vp9', 'webm'],
     ['video/webm;codecs=vp8', 'webm'],
-    ['video/webm', 'webm']
+  ];
+  // With sound the audio codec is named too; an MP4 that only names H.264 can end up holding Opus, which many players mishandle.
+  const AUDIO_FORMATS = [
+    ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'mp4'],
+    ['video/webm;codecs=vp9,opus', 'webm'],
+    ['video/webm;codecs=vp8,opus', 'webm']
   ];
 
   const clamp = (n) => Math.max(0, Math.min(1, n));
@@ -49,9 +54,9 @@
   const sum = (a) => a.reduce((n, x) => n + x, 0);
   const abortError = () => { const e = new Error('Cancelled.'); e.name = 'AbortError'; return e; };
 
-  function supportedFormat() {
+  function supportedFormat(withAudio) {
     if (typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream) return null;
-    const f = FORMATS.find(([mime]) => MediaRecorder.isTypeSupported(mime));
+    const f = (withAudio ? AUDIO_FORMATS : FORMATS).find(([mime]) => MediaRecorder.isTypeSupported(mime));
     return f ? { mime: f[0], ext: f[1] } : null;
   }
 
@@ -288,6 +293,28 @@
 
   const clipLenOf = (s) => (s.clip && isFinite(s.clip.duration) ? Math.min(s.clip.duration, 180) : 0);
 
+  // The uploaded clip's own sound, routed into the recording (and not to the speakers).
+  // A near-silent tone keeps the audio track fed for the whole video, so the recording never waits on it.
+  async function clipAudio(clip) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      const ac = new AC();
+      await Promise.race([ac.resume().catch(() => {}), new Promise((r) => setTimeout(r, 500))]);
+      if (ac.state !== 'running') { ac.close().catch(() => {}); return null; }
+      const dest = ac.createMediaStreamDestination();
+      clip.muted = false;
+      ac.createMediaElementSource(clip).connect(dest);
+      const keep = ac.createOscillator();
+      const gain = ac.createGain();
+      gain.gain.value = 0.0001;
+      keep.connect(gain);
+      gain.connect(dest);
+      keep.start();
+      return { track: dest.stream.getAudioTracks()[0], close() { ac.close().catch(() => {}); } };
+    } catch (e) { return null; }
+  }
+
   async function render(post, opts) {
     const o = opts || {};
     const probeFormat = supportedFormat();
@@ -302,8 +329,10 @@
     const ctx = canvas.getContext('2d');
     frame(ctx, s, 0);
     const stream = canvas.captureStream(FPS);
-    if (s.clip) s.clip.muted = true;
-    const format = probeFormat;
+    const audio = s.clip ? await clipAudio(s.clip) : null;
+    if (s.clip && !audio) s.clip.muted = true;
+    if (audio) stream.addTrack(audio.track);
+    const format = (audio && supportedFormat(true)) || probeFormat;
     const rec = new MediaRecorder(stream, { mimeType: format.mime, videoBitsPerSecond: BITRATE });
     const chunks = [];
     rec.addEventListener('dataavailable', (e) => { if (e.data && e.data.size) chunks.push(e.data); });
@@ -311,7 +340,7 @@
     return new Promise((resolve, reject) => {
       let timer = null;
       let cancelled = false;
-      const stop = () => { clearInterval(timer); if (s.clip) s.clip.pause(); stream.getTracks().forEach((tr) => tr.stop()); };
+      const stop = () => { clearInterval(timer); if (s.clip) s.clip.pause(); if (audio) audio.close(); stream.getTracks().forEach((tr) => tr.stop()); };
       rec.addEventListener('error', (e) => { stop(); reject((e && e.error) || new Error('The video could not be recorded.')); });
       rec.addEventListener('stop', () => {
         stop();
