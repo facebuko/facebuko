@@ -526,8 +526,17 @@
     const friends = action && action.kind === 'friend' ? action : null;
     const headerAction = null;
     const checkin = action && action.kind === 'checkin' ? action : null;
+    const cleaned = FB.media.clean(post);
+    // Plain header phrases the feed shows after the author's name.
+    const plainAction = !cleaned ? null
+      : cleaned.kind === 'avatar' ? ' has updated their profile picture'
+      : cleaned.kind === 'photo' ? ' added a new photo'
+      : cleaned.kind === 'gallery' ? ' added ' + cleaned.media.images.length + ' new photos'
+      : cleaned.kind === 'video' ? ' shared a video'
+      : cleaned.kind === 'music' ? ' shared a song' : null;
     // "A and B" / "A follows B" / "A joined the G group" in the header, names bold blue.
     const headParts = friends ? [[author.display_name, 'bold'], [' and ', 'normal'], [friends.name, 'bold']]
+      : plainAction ? [[author.display_name, 'bold'], [plainAction, 'normal']]
       : action && action.kind === 'activity' ? [[author.display_name, 'bold'], [' is ' + action.action + ' ', 'normal'], [action.object, 'strong']]
       : action && action.kind === 'feeling' ? [[author.display_name, 'bold'], [' is ' + action.emoji + ' feeling ' + action.label, 'normal']]
       : checkin ? [[author.display_name, 'bold'], [' checked in at ', 'normal'], [checkin.place, 'strong']]
