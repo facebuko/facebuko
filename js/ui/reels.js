@@ -113,7 +113,7 @@
     const K = ui.shareImages.kit;
     const probe = document.createElement('canvas').getContext('2d');
     const avail = Math.min(H - 80, Math.max(H - MARGIN * 2, Number(settings && settings.maxHeight) || 0));
-    const [bg, t] = await Promise.all([background(post), K.thread(post, probe, CARD_W, PAD, { commentLikes: true })]);
+    const [bg, t] = await Promise.all([background(post), K.thread(post, probe, CARD_W, PAD, { commentLikes: true, photoAsVideo: !!(settings && settings.photoAsVideo) })]);
 
     let plan = t.plan(1, t.count, 0);
     // A caption that would leave no room for comments is cut short (the only text that is ever shortened).

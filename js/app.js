@@ -95,6 +95,7 @@
   function renderChrome() {
     const admin = FB.auth.isAdmin();
     document.querySelectorAll('[data-admin-only]').forEach((el) => { el.hidden = !admin; });
+    document.querySelectorAll('[data-reader-only]').forEach((el) => { el.hidden = admin; });
     if (admin) {
       renderActor();
       renderNav();

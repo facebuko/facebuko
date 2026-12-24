@@ -800,12 +800,14 @@
       const heightRange = h('input', { type: 'range', min: 1420, max: 1840, step: 20, value: 1420, disabled: true, 'aria-label': 'Post height limit in pixels' });
       heightOn.addEventListener('change', () => { heightRange.disabled = !heightOn.checked; });
       heightRange.addEventListener('input', () => { heightOut.textContent = heightRange.value; });
+      const photoAsVideo = h('input', { type: 'checkbox' });
       const endRange = h('input', { type: 'range', min: 0, max: 2, step: 0.1, value: 0, 'aria-label': 'Ending delay in seconds' });
       const endOut = h('output', null, '0');
       endRange.addEventListener('input', () => { endOut.textContent = Number(endRange.value).toFixed(1).replace(/\.0$/, ''); });
       const custom = h('div', { class: 'reels-custom', hidden: true },
         h('label', null, 'Display on reading speed ', speedOut, h('br'), speed, h('br'), h('span', { class: 'meta' }, '1.0 as is; 0.5 shows each item for half the time (faster).')),
         h('label', null, 'Halt on user ', h('br'), typer, h('br'), h('span', { class: 'meta' }, 'This user\u2019s comments are typed out before they appear.')),
+        h('label', null, photoAsVideo, ' Override \u201cadded a new photo\u201d with \u201cadded a new video\u201d', h('br'), h('span', { class: 'meta' }, 'Changes the wording in the exported video only; the post, database, and page are unchanged.')),
         h('label', null, 'Ending delay ', endOut, ' s', h('br'), endRange, h('br'), h('span', { class: 'meta' }, 'Still frames added at the end of the video, 0 to 2 seconds.')),
         h('label', null, heightOn, ' Override the post height limit ', heightOut, ' px', h('br'), heightRange, h('br'), h('span', { class: 'meta' }, 'The post may grow this tall (into the app-controls margins) before the oldest comments collapse. Default 1420.')));
       const sync = () => { custom.hidden = !cusRadio.querySelector('input').checked; };
@@ -814,7 +816,7 @@
       const go = h('button', { type: 'button', class: 'btn btn-primary' }, 'Export');
       go.addEventListener('click', () => {
         const isCustom = cusRadio.querySelector('input').checked;
-        start(isCustom ? { speed: Number(speed.value), typer: typer.value || null, endDelay: Number(endRange.value), maxHeight: heightOn.checked ? Number(heightRange.value) : 0 } : undefined);
+        start(isCustom ? { speed: Number(speed.value), typer: typer.value || null, endDelay: Number(endRange.value), maxHeight: heightOn.checked ? Number(heightRange.value) : 0, photoAsVideo: photoAsVideo.checked } : undefined);
       });
       body.replaceChildren(
         h('p', { class: 'meta' }, 'Choose how the video is made.'),

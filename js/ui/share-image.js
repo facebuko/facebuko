@@ -530,7 +530,7 @@
     // Plain header phrases the feed shows after the author's name.
     const plainAction = !cleaned ? null
       : cleaned.kind === 'avatar' ? ' has updated their profile picture'
-      : cleaned.kind === 'photo' ? ' added a new photo'
+      : cleaned.kind === 'photo' ? (opts && opts.photoAsVideo ? ' added a new video' : ' added a new photo')
       : cleaned.kind === 'gallery' ? ' added ' + cleaned.media.images.length + ' new photos'
       : cleaned.kind === 'video' ? ' shared a video'
       : cleaned.kind === 'music' ? ' shared a song' : null;
