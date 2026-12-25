@@ -810,13 +810,13 @@
             c.restore();
           }
         });
-      } else if (post.kind === 'video' && post.media && post.media.provider) {
-        // No video file is reachable (the player is a third-party embed), so a player card stands in for it.
+      } else if (post.kind === 'video' && post.media && (post.media.provider || post.media.file)) {
+        // No video file is reachable, so a player card stands in for it.
         const orient = post.media.orientation;
         const ratio = { portrait: 16 / 9, landscape: 9 / 16, wide: 9 / 16, square: 1, fourfive: 5 / 4 }[orient] || 9 / 16;
         const vh = Math.min(Math.round(INNER * ratio), Math.round(780 * s));
         const vw = Math.round(vh / ratio);
-        const pname = FB.media.providerName(post.media.provider);
+        const pname = FB.media.providerName(post.media.provider) || 'Uploaded';
         items.push({
           h: vh,
           draw(c, x, y) {

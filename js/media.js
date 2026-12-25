@@ -4,8 +4,8 @@
  * rendered passes through clean() again, so imported or hand-edited data can
  * never smuggle in scripts, odd URL schemes or raw embed HTML.
  *
- * Videos are NOT uploaded. We keep only { provider, ref, orientation } and
- * rebuild the iframe address from an allow-list of providers. */
+ * Provider videos keep only { provider, ref, orientation }; uploaded clips
+ * use a data URL or a direct HTTPS MP4/WebM address. */
 (function () {
   'use strict';
   const FB = window.FB;
@@ -162,6 +162,13 @@
     return null;
   }
 
+  function videoFileUrl(value) {
+    const text = String(value || '').trim();
+    if (DATA_VIDEO.test(text)) return text;
+    const href = httpsUrl(text);
+    return href && /\.(?:mp4|webm)$/i.test(new URL(href).pathname) ? href : '';
+  }
+
   const embedSrc = (m, autoplay) =>
     ({
       youtube: 'https://www.youtube-nocookie.com/embed/' + m.ref + '?rel=0&playsinline=1' + (autoplay ? '&autoplay=1' : ''),
@@ -231,17 +238,25 @@
         return { images, shape: CAROUSEL_SHAPES.some((s) => s[0] === raw.shape) ? raw.shape : 'square' };
       }
       case 'video': {
-        let hit = parseEmbed(raw.input);
+        const input = String(raw.input || '').trim();
+        let hit = parseEmbed(input);
+        const inputFile = videoFileUrl(input);
         if (!hit && REF_OK[raw.provider] && REF_OK[raw.provider].test(String(raw.ref || ''))) hit = { provider: raw.provider, ref: raw.ref, orientation: 'landscape' };
-        if (!hit) throw new Error('Paste a YouTube, Instagram or TikTok link (or its embed code).');
+        const attached = String(raw.file || '').trim();
+        const attachedFile = videoFileUrl(attached);
+        if (attached && !attachedFile) throw new Error('The uploaded video must be an MP4 or WebM file.');
+        if (!hit && !inputFile && (input || !attachedFile)) throw new Error('Paste a YouTube, Instagram or TikTok link, a direct MP4 or WebM address, or its embed code.');
         const SHAPES = ['landscape', 'portrait', 'square', 'fourfive', 'wide'];
-        const orientation = SHAPES.includes(raw.orientation) ? raw.orientation : hit.orientation;
-        const out = { provider: hit.provider, ref: hit.ref, orientation };
-        // Optional uploaded clip (a data URL); the Reels export plays it in full.
-        const file = String(raw.file || '').trim();
+        const orientation = SHAPES.includes(raw.orientation) ? raw.orientation : (hit ? hit.orientation : 'landscape');
+        const out = { orientation };
+        if (hit) {
+          out.provider = hit.provider;
+          out.ref = hit.ref;
+        }
+        // Uploaded clips can be data URLs or direct MP4/WebM addresses.
+        const file = inputFile || attachedFile;
         if (file) {
-          if (!DATA_VIDEO.test(file)) throw new Error('The uploaded video must be an MP4 or WebM file.');
-          if (file.length > MAX_VIDEO_CHARS) throw new Error('The uploaded video is too large (5 MB at most).');
+          if (DATA_VIDEO.test(file) && file.length > MAX_VIDEO_CHARS) throw new Error('The uploaded video is too large (5 MB at most).');
           out.file = file;
         }
         return out;
@@ -393,7 +408,7 @@
       case 'carousel':
         return 'shared a carousel of ' + m.images.length + ' photos';
       case 'video':
-        return 'shared a ' + PROVIDER_NAMES[m.provider] + ' video';
+        return m.provider ? 'shared a ' + PROVIDER_NAMES[m.provider] + ' video' : 'shared a video';
       case 'music':
         return 'shared the song \u201c' + m.title + '\u201d';
       case 'checkin':

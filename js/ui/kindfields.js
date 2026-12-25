@@ -107,7 +107,7 @@
         read = () => ({ urls: c.urls.value, shape: c.shape.value });
         break;
       case 'video':
-        c.input = h('textarea', { rows: 2, placeholder: 'Paste a YouTube, Instagram or TikTok link, or its embed code' }, existing.provider ? FB.media.watchUrl(existing) : '');
+        c.input = h('textarea', { rows: 2, placeholder: 'Paste a YouTube, Instagram or TikTok link, direct MP4/WebM address, or embed code' }, existing.provider ? FB.media.watchUrl(existing) : '');
         c.orientation = choice([['', 'Automatic'], ['landscape', 'Landscape (16:9)'], ['portrait', 'Portrait (9:16)'], ['square', 'Square (1:1)'], ['fourfive', 'Portrait (4:5)'], ['wide', 'Wide (1.91:1)']], existing.orientation || '');
         // Optional clip, kept as a data URL in a hidden field (so drafts restore it).
         c.file = h('input', { type: 'hidden', value: existing.file || '' });
@@ -128,7 +128,7 @@
         const vclear = h('button', { type: 'button', class: 'btn btn-small' }, 'Remove video');
         vclear.addEventListener('click', () => { c.file.value = ''; vfile.value = ''; vpaint(); });
         rows = [
-          labelled('Video link or embed code', c.input, 'Only the provider and video id are stored; the player loads from the provider when a reader clicks play.'),
+          labelled('Video link, file or embed code', c.input, 'Paste a provider link or embed, or a direct MP4/WebM address from the Media Library.'),
           labelled('Shape', c.orientation, 'Automatic: Shorts, Reels and TikTok are portrait; other YouTube videos are landscape. For an Instagram post, pick its own shape (Square, 4:5, Wide) to show just the video, without Instagram\u2019s header and footer.'),
           labelled('Video file (optional)', vfile, 'MP4 or WebM, 5 MB at most. When attached it plays in the feed instead of the embed, and the Reels export plays it in full before the comments appear.'),
           h('div', { class: 'field' }, vpreview, ' ', vclear, c.file)
