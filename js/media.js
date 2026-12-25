@@ -473,6 +473,7 @@
     feelingInfo,
     providerName: (p) => PROVIDER_NAMES[p] || p,
     parseEmbed,
+    videoFileUrl,
     embedSrc,
     watchUrl,
     normalize,

@@ -804,19 +804,28 @@
       const endRange = h('input', { type: 'range', min: 0, max: 2, step: 0.1, value: 0, 'aria-label': 'Ending delay in seconds' });
       const endOut = h('output', null, '0');
       endRange.addEventListener('input', () => { endOut.textContent = Number(endRange.value).toFixed(1).replace(/\.0$/, ''); });
-      const custom = h('div', { class: 'reels-custom', hidden: true },
+      const pbbRace = h('select', null,
+        h('option', { value: 'no', selected: true }, 'No'),
+        h('option', { value: 'yes' }, 'Yes'));
+      const reelOptions = h('fieldset', { class: 'reels-custom-options' },
         h('label', null, 'Display on reading speed ', speedOut, h('br'), speed, h('br'), h('span', { class: 'meta' }, '1.0 as is; 0.5 shows each item for half the time (faster).')),
         h('label', null, 'Halt on user ', h('br'), typer, h('br'), h('span', { class: 'meta' }, 'This user\u2019s comments are typed out before they appear.')),
         h('label', null, photoAsVideo, ' Override \u201cadded a new photo\u201d with \u201cadded a new video\u201d', h('br'), h('span', { class: 'meta' }, 'Changes the wording in the exported video only; the post, database, and page are unchanged.')),
         h('label', null, 'Ending delay ', endOut, ' s', h('br'), endRange, h('br'), h('span', { class: 'meta' }, 'Still frames added at the end of the video, 0 to 2 seconds.')),
         h('label', null, heightOn, ' Override the post height limit ', heightOut, ' px', h('br'), heightRange, h('br'), h('span', { class: 'meta' }, 'The post may grow this tall (into the app-controls margins) before the oldest comments collapse. Default 1420.')));
+      const custom = h('div', { class: 'reels-custom', hidden: true },
+        h('label', null, 'Is this a PBB Race video? ', pbbRace, h('br'), h('span', { class: 'meta' }, 'Yes opens on the original post frame with the video\u2019s last frame embedded, then expands and plays it edge-to-edge and holds the final frame for 3 seconds.')),
+        reelOptions);
+      pbbRace.addEventListener('change', () => { reelOptions.disabled = pbbRace.value === 'yes'; });
       const sync = () => { custom.hidden = !cusRadio.querySelector('input').checked; };
       defRadio.addEventListener('change', sync);
       cusRadio.addEventListener('change', sync);
       const go = h('button', { type: 'button', class: 'btn btn-primary' }, 'Export');
       go.addEventListener('click', () => {
         const isCustom = cusRadio.querySelector('input').checked;
-        start(isCustom ? { speed: Number(speed.value), typer: typer.value || null, endDelay: Number(endRange.value), maxHeight: heightOn.checked ? Number(heightRange.value) : 0, photoAsVideo: photoAsVideo.checked } : undefined);
+        if (!isCustom) return start();
+        if (pbbRace.value === 'yes') return start({ pbbRace: true });
+        start({ speed: Number(speed.value), typer: typer.value || null, endDelay: Number(endRange.value), maxHeight: heightOn.checked ? Number(heightRange.value) : 0, photoAsVideo: photoAsVideo.checked });
       });
       body.replaceChildren(
         h('p', { class: 'meta' }, 'Choose how the video is made.'),

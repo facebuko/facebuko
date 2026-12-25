@@ -32,11 +32,13 @@
   // An uploaded clip as a video element positioned on its first frame (null if it cannot be read).
   function loadVideo(src) {
     return new Promise((resolve) => {
-      if (!/^data:video\//i.test(src || '')) return resolve(null);
+      const url = FB.media.videoFileUrl(src);
+      if (!url) return resolve(null);
       const v = document.createElement('video');
       v.preload = 'auto';
       v.playsInline = true;
       v.muted = true;
+      if (!/^data:/i.test(url)) v.crossOrigin = 'anonymous';
       const done = (ok) => resolve(ok ? v : null);
       v.addEventListener('error', () => done(false), { once: true });
       v.addEventListener('loadeddata', () => {
@@ -54,7 +56,7 @@
         v.addEventListener('seeked', () => done(true), { once: true });
         v.currentTime = 0.01;
       }, { once: true });
-      v.src = src;
+      v.src = url;
     });
   }
 
@@ -799,7 +801,9 @@
         const vh = Math.min(Math.round(INNER * ratio), Math.round(780 * s));
         const vw = Math.round(vh / ratio);
         items.push({
+          videoFrame: true,
           h: vh,
+          width: vw,
           draw(c, x, y) {
             c.save();
             roundRect(c, x + (INNER - vw) / 2, y, vw, vh, 14);
@@ -1309,5 +1313,5 @@
   const groupCover = (group) => profileCover(asProfile(group));
   const groupStory = (group, members) => profileStory(asProfile(group), null, { tiles: [{ n: members, label: members === 1 ? 'Member' : 'Members' }] });
 
-  ui.shareImages = { story, cover, profileStory, profileCover, groupStory, groupCover, STORY, kit: { thread, fit, load, cropFill, paintCover, roundRect, mediaSrc, FONT } };
+  ui.shareImages = { story, cover, profileStory, profileCover, groupStory, groupCover, STORY, kit: { thread, fit, load, loadVideo, cropFill, paintCover, roundRect, mediaSrc, FONT } };
 })();

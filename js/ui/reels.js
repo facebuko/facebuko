@@ -19,6 +19,9 @@
   const PAD = 36;
   const MARGIN = 250; // the top and bottom of a Reel are covered by the app's own controls
   const FADE = 0.3;
+  const PBB_PREVIEW = 1.5; // the post frame rests this long before the video expands
+  const PBB_EXPAND = 1;
+  const PBB_END_DELAY = 3;
   const HOLD_POST = 1; // shortest time the post or a comment stays before the next one, however little there is to read
   const HOLD_NEXT = 0.8;
   const VIDEO_HOLD = 5; // time a video post's player card stays before the comments
@@ -53,6 +56,34 @@
   const swipeEase = (n) => { const p = clamp(n); return p * p * p * (p * (p * 6 - 15) + 10); };
   const sum = (a) => a.reduce((n, x) => n + x, 0);
   const abortError = () => { const e = new Error('Cancelled.'); e.name = 'AbortError'; return e; };
+  const videoDuration = (video) => {
+    if (video && isFinite(video.duration)) return video.duration;
+    const ranges = video && video.seekable;
+    return ranges && ranges.length ? ranges.end(ranges.length - 1) : 0;
+  };
+
+  function seekVideo(video, time) {
+    return new Promise((resolve, reject) => {
+      if (Math.abs(video.currentTime - time) < 0.001) return resolve();
+      let timer;
+      const finish = (fn, value) => {
+        clearTimeout(timer);
+        video.removeEventListener('seeked', onSeeked);
+        video.removeEventListener('error', onError);
+        fn(value);
+      };
+      const onSeeked = () => finish(resolve);
+      const onError = () => finish(reject, new Error('Could not seek to the final video frame.'));
+      video.addEventListener('seeked', onSeeked, { once: true });
+      video.addEventListener('error', onError, { once: true });
+      timer = setTimeout(() => finish(reject, new Error('Timed out seeking to the final video frame.')), 5000);
+      try {
+        video.currentTime = time;
+      } catch (err) {
+        finish(reject, err);
+      }
+    });
+  }
 
   function supportedFormat(withAudio) {
     if (typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream) return null;
@@ -108,9 +139,11 @@
 
   // Everything that does not change between frames: the layout, when each comment is typed and appears, and when it is hidden.
   async function prepare(post, settings) {
+    const pbbRace = !!(settings && settings.pbbRace);
+    const K = ui.shareImages.kit;
+    if (pbbRace && (post.kind !== 'video' || !post.media || !post.media.file)) throw new Error('PBB Race mode requires a post with an uploaded MP4 or WebM video.');
     const speed = Math.min(1, Math.max(0.5, Number(settings && settings.speed) || 1));
     const typer = settings && 'typer' in settings ? settings.typer : post.author.id || post.author.handle;
-    const K = ui.shareImages.kit;
     const probe = document.createElement('canvas').getContext('2d');
     const avail = Math.min(H - 80, Math.max(H - MARGIN * 2, Number(settings && settings.maxHeight) || 0));
     const [bg, t] = await Promise.all([background(post), K.thread(post, probe, CARD_W, PAD, { commentLikes: true, photoAsVideo: !!(settings && settings.photoAsVideo) })]);
@@ -144,7 +177,7 @@
     let cur = hold(postText, postPic, HOLD_POST);
     // An uploaded clip plays in full, then the comments start; otherwise a player card stands in for the embed.
     const clip = t.video;
-    const clipLen = clip && isFinite(clip.duration) ? Math.min(clip.duration, 180) : 0;
+    const clipLen = Math.min(videoDuration(clip), 180);
     const clipAt = clipLen ? 0.5 : 0;
     if (clipLen) cur = Math.max(cur, clipAt + clipLen + 0.4);
     else if (post.kind === 'video' && post.media && post.media.provider) cur += VIDEO_HOLD * speed;
@@ -204,11 +237,50 @@
     });
     // The card's top edge is fixed by the tallest it gets; the post then stays where it is.
     const top = Math.round((H - Math.min(peak, avail)) / 2);
-    return { bg, plan, head, foot, rows, clip: clipLen ? clip : null, clipAt, at, typeAt, typeLen, comps, hide, top, seconds, swipes, car: t.carousel, stats: new Map(), moreH };
+    const poster = { bg, plan, head, foot, rows, clip: clipLen ? clip : null, clipLen, clipAt, at, typeAt, typeLen, comps, hide, top, seconds, swipes, car: t.carousel, stats: new Map(), moreH };
+    if (!pbbRace) return poster;
+    if (!clipLen || !clip.videoWidth || !clip.videoHeight) throw new Error('Could not load the uploaded video for PBB Race mode.');
+    const videoIndex = head.findIndex((item) => item.videoFrame);
+    if (videoIndex < 0) throw new Error('Could not find the uploaded video in the original post frame.');
+    await seekVideo(clip, Math.max(0, clipLen - 0.05));
+    const videoItem = head[videoIndex];
+    const inner = CARD_W - PAD * 2;
+    const x = (W - CARD_W) / 2 + PAD + (inner - videoItem.width) / 2;
+    const y = top + PAD + sum(head.slice(0, videoIndex).map((item) => item.h + gap));
+    return {
+      ...poster,
+      pbbRace: true,
+      poster,
+      clipAt: PBB_PREVIEW,
+      preview: { x, y, width: videoItem.width, height: videoItem.h },
+      seconds: PBB_PREVIEW + clipLen + PBB_END_DELAY
+    };
+  }
+
+  function drawPbbVideo(ctx, s, t) {
+    const progress = t < s.clipAt ? 0 : ease((t - s.clipAt) / PBB_EXPAND);
+    const x = s.preview.x * (1 - progress);
+    const y = s.preview.y * (1 - progress);
+    const w = s.preview.width + (W - s.preview.width) * progress;
+    const h = s.preview.height + (H - s.preview.height) * progress;
+    const scale = Math.max(w / s.clip.videoWidth, h / s.clip.videoHeight);
+    const drawW = s.clip.videoWidth * scale;
+    const drawH = s.clip.videoHeight * scale;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.drawImage(s.clip, x + (w - drawW) / 2, y + (h - drawH) / 2, drawW, drawH);
+    ctx.restore();
   }
 
   // One frame at time t (seconds).
   function frame(ctx, s, t) {
+    if (s.pbbRace) {
+      frame(ctx, s.poster, PBB_PREVIEW);
+      if (t >= s.clipAt) drawPbbVideo(ctx, s, t);
+      return;
+    }
     const { plan, head, foot, at, hide, comps } = s;
     const { rows, rgap, gap, headCount } = plan;
     const inner = CARD_W - PAD * 2;
@@ -291,7 +363,7 @@
     });
   }
 
-  const clipLenOf = (s) => (s.clip && isFinite(s.clip.duration) ? Math.min(s.clip.duration, 180) : 0);
+  const clipLenOf = (s) => s.clipLen || (s.clip && isFinite(s.clip.duration) ? Math.min(s.clip.duration, 180) : 0);
 
   // The uploaded clip's own sound, routed into the recording (and not to the speakers).
   // A near-silent tone keeps the audio track fed for the whole video, so the recording never waits on it.
