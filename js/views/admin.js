@@ -618,6 +618,35 @@
   const MEDIA_PAGE = 5;
   const bytes = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 
+  // Saves the file itself (never opens or plays it). A cross-origin address is fetched first because browsers ignore
+  // the download attribute on it; if that is blocked, the storage's own ?download= address forces a save instead.
+  async function downloadMedia(m) {
+    const ext = (m.file_path && m.file_path.includes('.') ? m.file_path.split('.').pop() : '') || (m.mime_type || '').split('/')[1] || 'bin';
+    const name = (FB.slugify(m.title) || 'media') + '.' + ext;
+    const save = (href) => {
+      const a = h('a', { href, download: name, hidden: true });
+      document.body.append(a);
+      a.click();
+      a.remove();
+    };
+    if (m.url.startsWith('data:')) return save(m.url);
+    try {
+      const res = await fetch(m.url);
+      if (!res.ok) throw new Error('Download failed.');
+      const objectUrl = URL.createObjectURL(await res.blob());
+      save(objectUrl);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+    } catch (err) {
+      save(m.url + (m.url.includes('?') ? '&' : '?') + 'download=' + encodeURIComponent(name));
+    }
+  }
+
+  const downloadButton = (m, cls) => {
+    const b = h('button', { type: 'button', class: cls }, 'Download');
+    b.addEventListener('click', () => run(b, async () => { await downloadMedia(m); ui.flash('Download started.'); }));
+    return b;
+  };
+
   // Reads the pixel size (and length of a video) of a file in the browser; missing values stay null.
   function probeMedia(file) {
     const url = URL.createObjectURL(file);
@@ -706,7 +735,8 @@
       rows.slice(0, MEDIA_PAGE).forEach((m) => grid.append(h('li', { class: 'media-card' },
         h('a', { class: 'media-thumb', href: '#/admin/gallery/' + m.id, title: 'Edit ' + m.title }, mediaThumb(m, 'media-thumb-el'), m.kind === 'video' ? h('span', { class: 'media-badge' }, 'Video') : null),
         h('a', { href: '#/admin/gallery/' + m.id }, h('strong', null, m.title)),
-        h('p', { class: 'meta' }, h('time', { datetime: m.created_at }, FB.fullDate(m.created_at)))))
+        h('p', { class: 'meta' }, h('time', { datetime: m.created_at }, FB.fullDate(m.created_at))),
+        h('p', null, downloadButton(m, 'btn btn-small'))))
       );
       offset += Math.min(rows.length, MEDIA_PAGE);
       more.hidden = rows.length <= MEDIA_PAGE;
@@ -732,7 +762,7 @@
       h('div', { class: 'media-preview' },
         m.kind === 'video' ? h('video', { src: m.url, controls: true, preload: 'metadata' }) : h('img', { src: m.url, alt: m.alt_text || m.title }),
         h('p', { class: 'meta' }, dims)),
-      field('Public address', link), h('p', null, copy),
+      field('Public address', link), h('p', null, copy, ' ', downloadButton(m, 'btn btn-small')),
       ...mediaFields(m, m.kind),
       h('p', { class: 'form-actions' }, save, ' ', del, ' ', h('a', { class: 'btn', href: '#/admin/gallery' }, 'Back to Gallery')));
     form.addEventListener('submit', (e) => {
